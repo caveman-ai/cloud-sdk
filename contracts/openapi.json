@@ -670,6 +670,14 @@
                       "type": "boolean",
                       "description": "Whether the Caveman engine is enabled on this installation's Cloud computers."
                     },
+                    "caveman_paid": {
+                      "type": "boolean",
+                      "description": "When Caveman chats on Cloud computers pay from credits, whether the organization currently has a payment path for them."
+                    },
+                    "caveman_unpaid": {
+                      "type": "string",
+                      "description": "When caveman_paid is false, the reason Caveman chats cannot currently pay to run on Cloud computers."
+                    },
                     "computers_api": {
                       "const": true,
                       "description": "Present, and true, while the computers API is on (computers.api.enabled): bare computers, code:run keys on computers and streams. Absent while it is off; read absent as off."
@@ -750,7 +758,7 @@
         ],
         "operationId": "getCodeComputers",
         "x-caveman-operation": "computers.list",
-        "x-caveman-operation-contract": "a0324ea0097d78807d1912475db49c2670e6615e7fed18aa8aa56d1f9bf5d67e",
+        "x-caveman-operation-contract": "0ca59c00d5eda44a8ee18a09de3d9cd7a53f74025f8075fe6ad8bde987a41c72",
         "security": [
           {
             "oauth2": [

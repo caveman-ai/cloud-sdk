@@ -248,7 +248,7 @@
   "computers.list": {
     "scope": "project",
     "version": "1",
-    "contract": "a0324ea0097d78807d1912475db49c2670e6615e7fed18aa8aa56d1f9bf5d67e",
+    "contract": "0ca59c00d5eda44a8ee18a09de3d9cd7a53f74025f8075fe6ad8bde987a41c72",
     "transactional": false
   },
   "computers.list_snapshots": {

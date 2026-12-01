@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "contract_sha256": "521631779b639a63608670665f2df795a3898877246bee3a109709516706c6f4",
+  "contract_sha256": "1e9f0d32f45915c19260178877154273f560396ccbc8caf213ec1449782cecd0",
   "operations": [
     {
       "id": "artifacts.list",
@@ -2464,6 +2464,12 @@
           "caveman_on_computers": {
             "type": "boolean"
           },
+          "caveman_paid": {
+            "type": "boolean"
+          },
+          "caveman_unpaid": {
+            "type": "string"
+          },
           "computers_api": {
             "type": "boolean"
           },
@@ -2499,7 +2505,7 @@
         ],
         "body_inputs": []
       },
-      "contract_sha256": "a0324ea0097d78807d1912475db49c2670e6615e7fed18aa8aa56d1f9bf5d67e"
+      "contract_sha256": "0ca59c00d5eda44a8ee18a09de3d9cd7a53f74025f8075fe6ad8bde987a41c72"
     },
     {
       "id": "computers.create",

@@ -182,6 +182,8 @@ type SandboxesListOutput struct {
 	Computers          []SandboxesListOutputComputersItem `json:"computers"`
 	CloudComputers     bool                               `json:"cloud_computers"`
 	CavemanOnComputers *bool                              `json:"caveman_on_computers,omitempty"`
+	CavemanPaid        *bool                              `json:"caveman_paid,omitempty"`
+	CavemanUnpaid      *string                            `json:"caveman_unpaid,omitempty"`
 	ComputersApi       *bool                              `json:"computers_api,omitempty"`
 	Sizes              []string                           `json:"sizes,omitempty"`
 	MaxSize            *string                            `json:"max_size,omitempty"`
