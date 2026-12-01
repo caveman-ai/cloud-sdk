@@ -847,6 +847,8 @@ type ComputersListOutput struct {
 	Computers          []ComputersListOutputComputersItem `json:"computers"`
 	CloudComputers     bool                               `json:"cloud_computers"`
 	CavemanOnComputers *bool                              `json:"caveman_on_computers,omitempty"`
+	CavemanPaid        *bool                              `json:"caveman_paid,omitempty"`
+	CavemanUnpaid      *string                            `json:"caveman_unpaid,omitempty"`
 	ComputersApi       *bool                              `json:"computers_api,omitempty"`
 	NextCursor         *string                            `json:"next_cursor,omitempty"`
 	Sizes              []string                           `json:"sizes,omitempty"`
@@ -9196,7 +9198,7 @@ var operations = map[string]operation{
 	"computers.fork_snapshot":              {scope: "project", version: "1", contract: "10b922abcc880b64de03259332a74da1e59b7729eea4dac24ab2a058b5f286a0", transactional: false},
 	"computers.get":                        {scope: "project", version: "1", contract: "703123d8b7de14f4830ee7298294d2e7ba96ac85f2c7e2057ecdf71b3dfa8bba", transactional: false},
 	"computers.get_snapshot":               {scope: "project", version: "1", contract: "c3f9c2c45e867f72c39b782c5420979bec16e2186e02d5cdc334a6d385b69547", transactional: false},
-	"computers.list":                       {scope: "project", version: "1", contract: "a0324ea0097d78807d1912475db49c2670e6615e7fed18aa8aa56d1f9bf5d67e", transactional: false},
+	"computers.list":                       {scope: "project", version: "1", contract: "0ca59c00d5eda44a8ee18a09de3d9cd7a53f74025f8075fe6ad8bde987a41c72", transactional: false},
 	"computers.list_snapshots":             {scope: "project", version: "1", contract: "ad990137ab15153044bfde8f7d0f4b0c998b0a372a5f892248d9dec2a40fb742", transactional: false},
 	"computers.restore_snapshot":           {scope: "project", version: "1", contract: "5ac8f55115a1734613c61dbe5f51f4ce14b166a87a7dcb16c86f48138a7003f1", transactional: false},
 	"computers.resume":                     {scope: "project", version: "1", contract: "ff010af638e0e46146d8456c94983aeb740e15861e1b5782ca131d896a8f8a90", transactional: false},
