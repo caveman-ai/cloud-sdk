@@ -132,17 +132,23 @@ type CodeComputerSnapshotRestore struct {
 	Reason     string  `json:"reason"`
 }
 type CodeComputerSnapshot struct {
-	Id             string                      `json:"id"`
-	OrganizationId string                      `json:"organization_id"`
-	ComputerId     string                      `json:"computer_id"`
-	Name           string                      `json:"name"`
-	Size           string                      `json:"size"`
-	State          string                      `json:"state"`
-	ReasonCode     *string                     `json:"reason_code"`
-	Reason         string                      `json:"reason"`
-	CreatedAt      string                      `json:"created_at"`
-	ReadyAt        *string                     `json:"ready_at"`
-	Restore        CodeComputerSnapshotRestore `json:"restore"`
+	Id              string                      `json:"id"`
+	OrganizationId  string                      `json:"organization_id"`
+	ComputerId      string                      `json:"computer_id"`
+	Name            string                      `json:"name"`
+	Size            string                      `json:"size"`
+	Kind            *string                     `json:"kind,omitempty"`
+	Codec           *string                     `json:"codec,omitempty"`
+	LayerKey        *string                     `json:"layer_key,omitempty"`
+	LayerDigest     *string                     `json:"layer_digest,omitempty"`
+	MemoryBytes     *int                        `json:"memory_bytes,omitempty"`
+	CompressedBytes *int                        `json:"compressed_bytes,omitempty"`
+	State           string                      `json:"state"`
+	ReasonCode      *string                     `json:"reason_code"`
+	Reason          string                      `json:"reason"`
+	CreatedAt       string                      `json:"created_at"`
+	ReadyAt         *string                     `json:"ready_at"`
+	Restore         CodeComputerSnapshotRestore `json:"restore"`
 }
 type CodeComputerPortSetBy struct {
 	Kind string `json:"kind"`
@@ -151,6 +157,7 @@ type CodeComputerPortSetBy struct {
 type CodeComputerPort struct {
 	Port       int                    `json:"port"`
 	Visibility string                 `json:"visibility"`
+	Protocol   *string                `json:"protocol,omitempty"`
 	Url        string                 `json:"url"`
 	SetBy      *CodeComputerPortSetBy `json:"set_by,omitempty"`
 	UpdatedAt  *string                `json:"updated_at,omitempty"`
@@ -172,12 +179,13 @@ type CodeComputerPortToken struct {
 }
 type SandboxesListOutputComputersItem = CodeComputer
 type SandboxesListOutput struct {
-	Computers      []SandboxesListOutputComputersItem `json:"computers"`
-	CloudComputers bool                               `json:"cloud_computers"`
-	ComputersApi   *bool                              `json:"computers_api,omitempty"`
-	Sizes          []string                           `json:"sizes,omitempty"`
-	MaxSize        *string                            `json:"max_size,omitempty"`
-	NextCursor     *string                            `json:"next_cursor,omitempty"`
+	Computers          []SandboxesListOutputComputersItem `json:"computers"`
+	CloudComputers     bool                               `json:"cloud_computers"`
+	CavemanOnComputers *bool                              `json:"caveman_on_computers,omitempty"`
+	ComputersApi       *bool                              `json:"computers_api,omitempty"`
+	Sizes              []string                           `json:"sizes,omitempty"`
+	MaxSize            *string                            `json:"max_size,omitempty"`
+	NextCursor         *string                            `json:"next_cursor,omitempty"`
 }
 
 // SandboxesListQuery is the query of List.
@@ -206,7 +214,9 @@ func (q SandboxesListQuery) values() url.Values {
 
 type SandboxesCreateInput = ComputersCreateInput
 type SandboxesSnapshotInput struct {
-	Name *string `json:"name,omitempty"`
+	Name  *string `json:"name,omitempty"`
+	Kind  *string `json:"kind,omitempty"`
+	Codec *string `json:"codec,omitempty"`
 }
 type SandboxesListSnapshotsOutputSnapshotsItem = CodeComputerSnapshot
 type SandboxesListSnapshotsOutput struct {
@@ -220,7 +230,8 @@ type SandboxesForkInput struct {
 	Idle              *SandboxesForkInputIdle `json:"idle,omitempty"`
 }
 type SandboxesSetPortInput struct {
-	Visibility string `json:"visibility"`
+	Visibility string  `json:"visibility"`
+	Protocol   *string `json:"protocol,omitempty"`
 }
 type SandboxesPortTokenInput struct {
 	TtlSeconds *int `json:"ttl_seconds,omitempty"`

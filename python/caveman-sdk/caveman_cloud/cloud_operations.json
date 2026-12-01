@@ -212,7 +212,7 @@
   "computers.create": {
     "scope": "project",
     "version": "1",
-    "contract": "11dc2b123604c6922fb6042545daa4b1fda6a514534dc8a9cab69aa0a27a333b",
+    "contract": "f83d81dd9d6905efe8f1156ca52e9272161ef02cbf2246d1c7a9305165fafdb8",
     "transactional": false
   },
   "computers.delete": {
@@ -224,49 +224,55 @@
   "computers.delete_snapshot": {
     "scope": "project",
     "version": "1",
-    "contract": "a9265e5f6f4b9595d5cf2fb037562bc16b44f80f9a23133b4dce5bddfd6ba59a",
+    "contract": "fc4072be0374de2269387b3a287d8b039e7f96511c5a4b4cdef7c886ae2bc922",
     "transactional": false
   },
   "computers.fork_snapshot": {
     "scope": "project",
     "version": "1",
-    "contract": "d7338b40333c0e1b85a77f87affdfac9f88f6c8a07dd0199331130c3ffcb6403",
+    "contract": "10b922abcc880b64de03259332a74da1e59b7729eea4dac24ab2a058b5f286a0",
     "transactional": false
   },
   "computers.get": {
     "scope": "project",
     "version": "1",
-    "contract": "cac6ebb209e7fdfffc8f0acd2bedcef2a5320a7771193b32ba0367f2311777e2",
+    "contract": "703123d8b7de14f4830ee7298294d2e7ba96ac85f2c7e2057ecdf71b3dfa8bba",
     "transactional": false
   },
   "computers.get_snapshot": {
     "scope": "project",
     "version": "1",
-    "contract": "378546a879b9b98acbe729464da59e8359ac7c405640f757994b4e0a93bc501a",
+    "contract": "c3f9c2c45e867f72c39b782c5420979bec16e2186e02d5cdc334a6d385b69547",
     "transactional": false
   },
   "computers.list": {
     "scope": "project",
     "version": "1",
-    "contract": "9e19a7fda36c4bc6c60a34ef426bc49732dffb480d2eefb7dc18b3a62454a8fd",
+    "contract": "a0324ea0097d78807d1912475db49c2670e6615e7fed18aa8aa56d1f9bf5d67e",
     "transactional": false
   },
   "computers.list_snapshots": {
     "scope": "project",
     "version": "1",
-    "contract": "695e2eb2ce25feaf7925579891b3afe4452bf3a37160238f4edb2a7b0e09a06d",
+    "contract": "ad990137ab15153044bfde8f7d0f4b0c998b0a372a5f892248d9dec2a40fb742",
     "transactional": false
   },
   "computers.restore_snapshot": {
     "scope": "project",
     "version": "1",
-    "contract": "61d909530c1eee17743c3a449eb344e9303c1549dd10496b78b886faa5dfde74",
+    "contract": "5ac8f55115a1734613c61dbe5f51f4ce14b166a87a7dcb16c86f48138a7003f1",
     "transactional": false
   },
   "computers.resume": {
     "scope": "project",
     "version": "1",
     "contract": "ff010af638e0e46146d8456c94983aeb740e15861e1b5782ca131d896a8f8a90",
+    "transactional": false
+  },
+  "computers.run": {
+    "scope": "project",
+    "version": "1",
+    "contract": "245944127e97f080780379f676c17fb145e6b57a6818ac40698f3d671c59c318",
     "transactional": false
   },
   "computers.sleep": {
@@ -278,7 +284,7 @@
   "computers.take_snapshot": {
     "scope": "project",
     "version": "1",
-    "contract": "544513a202734f989b6210d795ab0ce6ac6362d67940cbb32e3948edb8e2cbb5",
+    "contract": "5ae778e08d69666ed7143acf26242aeff6b53f1892f10aa83e1338391b051728",
     "transactional": false
   },
   "consents.set_replay": {
@@ -1850,7 +1856,7 @@
   "reports.billing_usage": {
     "scope": "organization",
     "version": "1",
-    "contract": "f667c0b86a7319b44d4ec04a5d6a60e061d64906a713e8fa458f440bcd89df0b",
+    "contract": "01fdf3132cde104b6a53db922d29770f845474316723181361beecc0117344d0",
     "transactional": false
   },
   "reports.cache": {
@@ -1871,6 +1877,30 @@
     "contract": "bb1804f7bb5b51b1c21e955e8f7eea82a6d94de3cf8af36260d024db96d5a2ee",
     "transactional": false
   },
+  "reports.credits": {
+    "scope": "project",
+    "version": "1",
+    "contract": "e4ccbf0339cb8357acf4a1645386e075ef246c3814805d8e575e97e677153f33",
+    "transactional": false
+  },
+  "reports.credits_quote": {
+    "scope": "project",
+    "version": "1",
+    "contract": "28c076b8616424691aa9d672077733d56ecb5a9878af9caa5908ba1a7b1f431f",
+    "transactional": false
+  },
+  "reports.credits_spend": {
+    "scope": "project",
+    "version": "1",
+    "contract": "0ae869f373800ff1750a59856ef57f48b514a6fc7acc39626df32b9ea7c7068b",
+    "transactional": false
+  },
+  "reports.credits_transactions": {
+    "scope": "project",
+    "version": "1",
+    "contract": "a875d2488e46fe2ebe474d1997462dd4e6b16f1ba0f6ca0eaab0c0ea550ab16e",
+    "transactional": false
+  },
   "reports.dev_agents": {
     "scope": "project",
     "version": "1",
@@ -1883,6 +1913,18 @@
     "contract": "87a69a3144ec405da1a4a76c4174c7bdd5e718abaedaae64b8033be737ebd4b6",
     "transactional": false
   },
+  "reports.generation": {
+    "scope": "project",
+    "version": "1",
+    "contract": "193ff3cd21ec1bfc50950e45c5ed3bffb116e3c2b94283b7042b5e2290735453",
+    "transactional": false
+  },
+  "reports.generations": {
+    "scope": "project",
+    "version": "1",
+    "contract": "a2e7a23ab0605c7700766c2304b89aec9e63b8d772f71b0220cf16656e31b65f",
+    "transactional": false
+  },
   "reports.model_api_last_call": {
     "scope": "project",
     "version": "1",
@@ -1893,6 +1935,12 @@
     "scope": "project",
     "version": "1",
     "contract": "165be8d2b3d481f1aaf8424eb142daf463697b53eac69a5c92bef323a5423d38",
+    "transactional": false
+  },
+  "reports.model_usage": {
+    "scope": "project",
+    "version": "1",
+    "contract": "2f3ce2889d269e2c49881b87c09c4b7d436e8e2c31504661ce936a88f3e8d4f5",
     "transactional": false
   },
   "reports.models": {
@@ -2168,13 +2216,13 @@
   "traces.get": {
     "scope": "project",
     "version": "1",
-    "contract": "ffab924cccd4888360cd2883fcfc5cc3efae0abf469f558f5b055a54a72443c0",
+    "contract": "0ba639e884e6cde527fbcbe5f60e347b3f7364c10cefe24df07b2e0bda282e4a",
     "transactional": false
   },
   "traces.list": {
     "scope": "project",
     "version": "1",
-    "contract": "e597d3879638c3c03cfa1e8ba7d9aff6eded0b881c5f59980ce8261510d8dfa1",
+    "contract": "b30360e0c321cda97fdde80ea6494075caeaf7d4d901fc9c7e9ca074765911c2",
     "transactional": false
   },
   "traces.payload": {
