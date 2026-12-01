@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "contract_sha256": "15369db968e34db714e2de7c14df94dd49b44b8b07fbb33ddc819fe28f873243",
+  "contract_sha256": "521631779b639a63608670665f2df795a3898877246bee3a109709516706c6f4",
   "operations": [
     {
       "id": "artifacts.list",
@@ -1050,6 +1050,56 @@
           },
           "team_trial_days": {
             "type": "integer"
+          },
+          "concurrency_packs": {
+            "type": "integer"
+          },
+          "workspace_limits": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "concurrent": {
+                    "type": "integer"
+                  },
+                  "awake_gib": {
+                    "type": "integer"
+                  },
+                  "starts_per_minute": {
+                    "type": "integer"
+                  },
+                  "starts_per_month": {
+                    "type": "integer"
+                  },
+                  "max_session_minutes": {
+                    "type": "integer"
+                  },
+                  "max_size": {
+                    "type": "string"
+                  },
+                  "kept": {
+                    "type": "integer"
+                  },
+                  "harness_concurrent": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "concurrent",
+                  "awake_gib",
+                  "starts_per_minute",
+                  "starts_per_month",
+                  "max_session_minutes",
+                  "max_size",
+                  "kept",
+                  "harness_concurrent"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1068,7 +1118,8 @@
           "due_micros",
           "projected_due_micros",
           "trial_ends_at",
-          "team_trial_days"
+          "team_trial_days",
+          "concurrency_packs"
         ]
       },
       "binding": {
@@ -1076,7 +1127,7 @@
         "query_inputs": [],
         "body_inputs": []
       },
-      "contract_sha256": "f667c0b86a7319b44d4ec04a5d6a60e061d64906a713e8fa458f440bcd89df0b"
+      "contract_sha256": "01fdf3132cde104b6a53db922d29770f845474316723181361beecc0117344d0"
     },
     {
       "id": "human.billing_usage_daily",
@@ -2162,6 +2213,113 @@
                     }
                   ]
                 },
+                "network_policy": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "allow_domains": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "deny_domains": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "allow_cidrs": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "deny_cidrs": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "audit_logs": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": []
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "package": {
+                  "type": "string"
+                },
+                "end_user_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "wake_on_http": {
+                  "type": "boolean"
+                },
+                "fork_mode": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "nested_kvm": {
+                  "type": "boolean"
+                },
+                "compute_class": {
+                  "type": "string"
+                },
+                "region": {
+                  "type": "string"
+                },
+                "auto_snapshot_interval_seconds": {
+                  "type": "integer"
+                },
+                "auto_snapshot_keep": {
+                  "type": "integer"
+                },
+                "execution_target": {
+                  "type": "string"
+                },
+                "mac_runtime_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "exec_url": {
                   "anyOf": [
                     {
@@ -2303,6 +2461,9 @@
           "cloud_computers": {
             "type": "boolean"
           },
+          "caveman_on_computers": {
+            "type": "boolean"
+          },
           "computers_api": {
             "type": "boolean"
           },
@@ -2338,7 +2499,7 @@
         ],
         "body_inputs": []
       },
-      "contract_sha256": "9e19a7fda36c4bc6c60a34ef426bc49732dffb480d2eefb7dc18b3a62454a8fd"
+      "contract_sha256": "a0324ea0097d78807d1912475db49c2670e6615e7fed18aa8aa56d1f9bf5d67e"
     },
     {
       "id": "computers.create",
@@ -2397,9 +2558,135 @@
             "type": "string",
             "enum": [
               "none",
-              "internet"
+              "internet",
+              "allowlist"
             ],
-            "description": "The network the computer has. none: no network device at all; commands, files and ports still reach it through the relay. internet: the installation's egress, what a computer has without it. Absent, the installation's default. Any other value is refused (400 cave_code_computer_network_invalid); a value this installation's hosts cannot give is refused (409 cave_code_computer_unsupported)."
+            "description": "The network the computer has. none: no network device at all; commands, files and ports still reach it through the relay. internet: the installation's egress, what a computer has without it. allowlist: egress restricted to network_policy allow/deny rules and zero-secret broker credentials. Absent, the installation's default. Any other value is refused (400 cave_code_computer_network_invalid); a value this installation's hosts cannot give is refused (409 cave_code_computer_unsupported)."
+          },
+          "network_policy": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Per-sandbox egress allow/deny domains, CIDRs, and audit logging when network is allowlist or internet.",
+            "properties": {
+              "allow_domains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "deny_domains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "allow_cidrs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "deny_cidrs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "audit_logs": {
+                "type": "boolean"
+              }
+            }
+          },
+          "package": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "browser",
+              "desktop",
+              "agent_box"
+            ],
+            "description": "Opt-in runtime capability package: standard (minimal Linux), browser (headless Chromium + CDP), desktop (GUI + tile streaming), or agent_box (5s idle pause + wake-on-HTTP + browser/desktop)."
+          },
+          "compute_class": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "performance",
+              "nested"
+            ],
+            "description": "Host hardware performance tier: standard, performance, or nested (full KVM with /dev/kvm)."
+          },
+          "execution_target": {
+            "type": "string",
+            "enum": [
+              "cloud",
+              "mac",
+              "auto"
+            ],
+            "description": "Where sandbox commands run: cloud Linux microVM, paired macOS runtime, or auto."
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "Optional placement region slug (for example us-east, us-west, eu-central, ap-southeast)."
+          },
+          "nested_kvm": {
+            "type": "boolean",
+            "description": "Request a full KVM VM exposing /dev/kvm for rootful Docker-in-Docker, BuildKit, systemd, or emulators."
+          },
+          "wake_on_http": {
+            "type": "boolean",
+            "description": "Automatically resume a paused sandbox when an HTTP request arrives on one of its exposed port URLs."
+          },
+          "auto_snapshot_interval_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400,
+            "description": "Interval in seconds for automatic rolling snapshots (0 off, or 60 to 86400)."
+          },
+          "auto_snapshot_keep": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "description": "Maximum number of rolling auto-snapshots retained for this sandbox (1 to 30, default 5)."
+          },
+          "end_user_id": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Optional B2B2C customer end-user identifier for per-end-user quota enforcement."
+          },
+          "mounts": {
+            "type": "array",
+            "description": "External persistent/object-storage volumes or Caveman Drives attached at create time.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mount_path"
+              ],
+              "properties": {
+                "volume_id": {
+                  "type": "string"
+                },
+                "drive_id": {
+                  "type": "string"
+                },
+                "mount_path": {
+                  "type": "string"
+                },
+                "read_only": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "image": {
+            "type": "string",
+            "description": "Optional OCI image reference resolved through the installation's image environments."
+          },
+          "environment": {
+            "type": "string",
+            "description": "Optional organization image environment slug."
           }
         }
       },
@@ -2784,6 +3071,113 @@
               }
             ]
           },
+          "network_policy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "allow_domains": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "deny_domains": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "allow_cidrs": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "deny_cidrs": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "audit_logs": {
+                    "type": "boolean"
+                  }
+                },
+                "required": []
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "package": {
+            "type": "string"
+          },
+          "end_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wake_on_http": {
+            "type": "boolean"
+          },
+          "fork_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nested_kvm": {
+            "type": "boolean"
+          },
+          "compute_class": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "auto_snapshot_interval_seconds": {
+            "type": "integer"
+          },
+          "auto_snapshot_keep": {
+            "type": "integer"
+          },
+          "execution_target": {
+            "type": "string"
+          },
+          "mac_runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "exec_url": {
             "anyOf": [
               {
@@ -2863,10 +3257,23 @@
           "sleep_after_seconds",
           "idle",
           "lifetime_seconds",
-          "network"
+          "network",
+          "network_policy",
+          "package",
+          "compute_class",
+          "execution_target",
+          "region",
+          "nested_kvm",
+          "wake_on_http",
+          "auto_snapshot_interval_seconds",
+          "auto_snapshot_keep",
+          "end_user_id",
+          "mounts",
+          "image",
+          "environment"
         ]
       },
-      "contract_sha256": "11dc2b123604c6922fb6042545daa4b1fda6a514534dc8a9cab69aa0a27a333b"
+      "contract_sha256": "f83d81dd9d6905efe8f1156ca52e9272161ef02cbf2246d1c7a9305165fafdb8"
     },
     {
       "id": "computers.delete",
@@ -3724,6 +4131,113 @@
               }
             ]
           },
+          "network_policy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "allow_domains": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "deny_domains": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "allow_cidrs": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "deny_cidrs": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "audit_logs": {
+                    "type": "boolean"
+                  }
+                },
+                "required": []
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "package": {
+            "type": "string"
+          },
+          "end_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wake_on_http": {
+            "type": "boolean"
+          },
+          "fork_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nested_kvm": {
+            "type": "boolean"
+          },
+          "compute_class": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "auto_snapshot_interval_seconds": {
+            "type": "integer"
+          },
+          "auto_snapshot_keep": {
+            "type": "integer"
+          },
+          "execution_target": {
+            "type": "string"
+          },
+          "mac_runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "exec_url": {
             "anyOf": [
               {
@@ -3871,7 +4385,7 @@
         ],
         "body_inputs": []
       },
-      "contract_sha256": "cac6ebb209e7fdfffc8f0acd2bedcef2a5320a7771193b32ba0367f2311777e2"
+      "contract_sha256": "703123d8b7de14f4830ee7298294d2e7ba96ac85f2c7e2057ecdf71b3dfa8bba"
     },
     {
       "id": "computers.resume",
@@ -4730,6 +5244,38 @@
                 "size": {
                   "type": "string"
                 },
+                "kind": {
+                  "type": "string"
+                },
+                "codec": {
+                  "type": "string"
+                },
+                "layer_key": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "layer_digest": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "memory_bytes": {
+                  "type": "integer"
+                },
+                "compressed_bytes": {
+                  "type": "integer"
+                },
                 "state": {
                   "type": "string"
                 },
@@ -4840,7 +5386,7 @@
         "query_inputs": [],
         "body_inputs": []
       },
-      "contract_sha256": "695e2eb2ce25feaf7925579891b3afe4452bf3a37160238f4edb2a7b0e09a06d"
+      "contract_sha256": "ad990137ab15153044bfde8f7d0f4b0c998b0a372a5f892248d9dec2a40fb742"
     },
     {
       "id": "computers.take_snapshot",
@@ -4864,6 +5410,23 @@
             "type": "string",
             "maxLength": 200,
             "description": "What the snapshot is called in lists."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "disk",
+              "memory"
+            ],
+            "description": "Snapshot type: disk (default) or memory (RAM + disk state)."
+          },
+          "codec": {
+            "type": "string",
+            "enum": [
+              "zstd",
+              "s2",
+              "lz4"
+            ],
+            "description": "Optional compression codec for memory/disk snapshot pages."
           },
           "computer_id": {
             "type": "string",
@@ -4892,6 +5455,38 @@
           },
           "size": {
             "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "codec": {
+            "type": "string"
+          },
+          "layer_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layer_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_bytes": {
+            "type": "integer"
+          },
+          "compressed_bytes": {
+            "type": "integer"
           },
           "state": {
             "type": "string"
@@ -4996,10 +5591,12 @@
         },
         "query_inputs": [],
         "body_inputs": [
-          "name"
+          "name",
+          "kind",
+          "codec"
         ]
       },
-      "contract_sha256": "544513a202734f989b6210d795ab0ce6ac6362d67940cbb32e3948edb8e2cbb5"
+      "contract_sha256": "5ae778e08d69666ed7143acf26242aeff6b53f1892f10aa83e1338391b051728"
     },
     {
       "id": "computers.delete_snapshot",
@@ -5052,6 +5649,38 @@
           "size": {
             "type": "string"
           },
+          "kind": {
+            "type": "string"
+          },
+          "codec": {
+            "type": "string"
+          },
+          "layer_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layer_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_bytes": {
+            "type": "integer"
+          },
+          "compressed_bytes": {
+            "type": "integer"
+          },
           "state": {
             "type": "string"
           },
@@ -5157,7 +5786,7 @@
         "query_inputs": [],
         "body_inputs": []
       },
-      "contract_sha256": "a9265e5f6f4b9595d5cf2fb037562bc16b44f80f9a23133b4dce5bddfd6ba59a"
+      "contract_sha256": "fc4072be0374de2269387b3a287d8b039e7f96511c5a4b4cdef7c886ae2bc922"
     },
     {
       "id": "computers.get_snapshot",
@@ -5210,6 +5839,38 @@
           "size": {
             "type": "string"
           },
+          "kind": {
+            "type": "string"
+          },
+          "codec": {
+            "type": "string"
+          },
+          "layer_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layer_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_bytes": {
+            "type": "integer"
+          },
+          "compressed_bytes": {
+            "type": "integer"
+          },
           "state": {
             "type": "string"
           },
@@ -5315,7 +5976,7 @@
         "query_inputs": [],
         "body_inputs": []
       },
-      "contract_sha256": "378546a879b9b98acbe729464da59e8359ac7c405640f757994b4e0a93bc501a"
+      "contract_sha256": "c3f9c2c45e867f72c39b782c5420979bec16e2186e02d5cdc334a6d385b69547"
     },
     {
       "id": "computers.fork_snapshot",
@@ -5759,6 +6420,113 @@
               }
             ]
           },
+          "network_policy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "allow_domains": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "deny_domains": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "allow_cidrs": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "deny_cidrs": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "audit_logs": {
+                    "type": "boolean"
+                  }
+                },
+                "required": []
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "package": {
+            "type": "string"
+          },
+          "end_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wake_on_http": {
+            "type": "boolean"
+          },
+          "fork_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nested_kvm": {
+            "type": "boolean"
+          },
+          "compute_class": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "auto_snapshot_interval_seconds": {
+            "type": "integer"
+          },
+          "auto_snapshot_keep": {
+            "type": "integer"
+          },
+          "execution_target": {
+            "type": "string"
+          },
+          "mac_runtime_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "exec_url": {
             "anyOf": [
               {
@@ -5842,7 +6610,7 @@
           "idle"
         ]
       },
-      "contract_sha256": "d7338b40333c0e1b85a77f87affdfac9f88f6c8a07dd0199331130c3ffcb6403"
+      "contract_sha256": "10b922abcc880b64de03259332a74da1e59b7729eea4dac24ab2a058b5f286a0"
     },
     {
       "id": "computers.restore_snapshot",
@@ -5894,6 +6662,38 @@
           },
           "size": {
             "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "codec": {
+            "type": "string"
+          },
+          "layer_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layer_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_bytes": {
+            "type": "integer"
+          },
+          "compressed_bytes": {
+            "type": "integer"
           },
           "state": {
             "type": "string"
@@ -6000,7 +6800,825 @@
         "query_inputs": [],
         "body_inputs": []
       },
-      "contract_sha256": "61d909530c1eee17743c3a449eb344e9303c1549dd10496b78b886faa5dfde74"
+      "contract_sha256": "5ac8f55115a1734613c61dbe5f51f4ce14b166a87a7dcb16c86f48138a7003f1"
+    },
+    {
+      "id": "computers.run",
+      "version": "1",
+      "summary": "Boot or reuse a Firecracker sandbox, stage optional inline files and env vars, run a command, and return stdout, stderr and exit_code in one HTTP call.",
+      "method": "POST",
+      "path": "/code/computers/run",
+      "permissions": [
+        "code:write"
+      ],
+      "scope": "project",
+      "access": "write",
+      "aliases": [
+        "caveman_computers_write.run"
+      ],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cmd": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "Shell command to execute inside the sandbox."
+          },
+          "sandbox_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Existing sandbox ID owned by the caller to reuse instead of creating a new one."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Optional sandbox label (defaults to run-box)."
+          },
+          "size": {
+            "type": "string",
+            "description": "Computer size slug such as 2cpu-4gb; omitted uses the installation default."
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "none",
+              "internet",
+              "allowlist"
+            ],
+            "description": "Sandbox network posture: none (no network device), internet, or allowlist."
+          },
+          "image": {
+            "type": "string",
+            "description": "Optional image reference when image environments are enabled."
+          },
+          "environment": {
+            "type": "string",
+            "description": "Optional organization image environment slug."
+          },
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Up to 16 inline UTF-8 files (512 KiB total) written before cmd executes."
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Up to 32 environment variables exported for cmd."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300,
+            "description": "Command timeout in seconds (default 60, max 300)."
+          },
+          "keep_alive": {
+            "type": "boolean",
+            "description": "When true, keep a newly created sandbox running after cmd returns."
+          },
+          "sleep_after_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2592000,
+            "description": "Seconds of inactivity before the sandbox sleeps when keep_alive is true."
+          },
+          "lifetime_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 2592000,
+            "description": "Hard wall-clock lifetime in seconds before automatic deletion."
+          },
+          "idle": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Optional idle pause configuration when keep_alive is true.",
+            "properties": {
+              "pause_after_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2592000,
+                "description": "Seconds of idle vCPU activity before pausing the sandbox in place (0 disables)."
+              }
+            }
+          }
+        },
+        "required": [
+          "cmd"
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sandbox_id": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "kept_alive": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "boot_ms": {
+            "type": "integer"
+          },
+          "duration_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sandbox_id",
+          "created",
+          "kept_alive",
+          "state",
+          "exit_code",
+          "stdout",
+          "stderr",
+          "boot_ms",
+          "duration_ms"
+        ]
+      },
+      "binding": {
+        "path_inputs": {},
+        "query_inputs": [],
+        "body_inputs": [
+          "cmd",
+          "sandbox_id",
+          "name",
+          "size",
+          "network",
+          "image",
+          "environment",
+          "files",
+          "env",
+          "timeout_seconds",
+          "keep_alive",
+          "sleep_after_seconds",
+          "lifetime_seconds",
+          "idle"
+        ]
+      },
+      "contract_sha256": "245944127e97f080780379f676c17fb145e6b57a6818ac40698f3d671c59c318"
+    },
+    {
+      "id": "reports.credits",
+      "version": "1",
+      "summary": "The organization's credits: balance, spend this month and in the last 7 days, runway, automatic reload and what one purchase may be.",
+      "method": "GET",
+      "path": "/credits",
+      "permissions": [
+        "billing:read"
+      ],
+      "scope": "project",
+      "access": "read",
+      "aliases": [
+        "caveman_reports.credits"
+      ],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "output_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "balance_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "held_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spend": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "month_micros": {
+                    "type": "integer"
+                  },
+                  "month_models_micros": {
+                    "type": "integer"
+                  },
+                  "month_sandboxes_micros": {
+                    "type": "integer"
+                  },
+                  "last_7_days_micros": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "month_micros",
+                  "month_models_micros",
+                  "month_sandboxes_micros",
+                  "last_7_days_micros"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runway_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_reload": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "below_micros": {
+                    "type": "integer"
+                  },
+                  "amount_micros": {
+                    "type": "integer"
+                  },
+                  "monthly_limit_micros": {
+                    "type": "integer"
+                  },
+                  "reloaded_this_month_micros": {
+                    "type": "integer"
+                  },
+                  "ceiling_micros": {
+                    "type": "integer"
+                  },
+                  "next_ceiling_micros": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "next_ceiling_after": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "paused_reason": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "confirm_url": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "card": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "brand": {
+                            "type": "string"
+                          },
+                          "last4": {
+                            "type": "string"
+                          },
+                          "exp_month": {
+                            "type": "integer"
+                          },
+                          "exp_year": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "brand",
+                          "last4",
+                          "exp_month",
+                          "exp_year"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "below_micros",
+                  "amount_micros",
+                  "monthly_limit_micros",
+                  "reloaded_this_month_micros",
+                  "ceiling_micros",
+                  "next_ceiling_micros",
+                  "next_ceiling_after",
+                  "paused_reason",
+                  "confirm_url",
+                  "card"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purchase": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "min_micros": {
+                    "type": "integer"
+                  },
+                  "max_micros": {
+                    "type": "integer"
+                  },
+                  "card_fee": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "percent_bps": {
+                        "type": "integer"
+                      },
+                      "fixed_micros": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "percent_bps",
+                      "fixed_micros"
+                    ]
+                  }
+                },
+                "required": [
+                  "min_micros",
+                  "max_micros",
+                  "card_fee"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "low_balance_alert_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributor_opt_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "balance_micros",
+          "held_micros",
+          "spend",
+          "runway_days",
+          "auto_reload",
+          "purchase",
+          "low_balance_alert_micros",
+          "contributor_opt_in"
+        ]
+      },
+      "binding": {
+        "path_inputs": {},
+        "query_inputs": [],
+        "body_inputs": []
+      },
+      "contract_sha256": "e4ccbf0339cb8357acf4a1645386e075ef246c3814805d8e575e97e677153f33"
+    },
+    {
+      "id": "reports.credits_quote",
+      "version": "1",
+      "summary": "The card processing fee one purchase of credits adds, priced as its Checkout charges it.",
+      "method": "GET",
+      "path": "/credits/quote",
+      "permissions": [
+        "billing:read"
+      ],
+      "scope": "project",
+      "access": "read",
+      "aliases": [
+        "caveman_reports.credits_quote"
+      ],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "amount_micros": {
+            "type": "integer",
+            "minimum": 10000,
+            "multipleOf": 10000,
+            "description": "One purchase in micro-USD, whole cents: $10 is 10000000."
+          }
+        },
+        "required": [
+          "amount_micros"
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "amount_micros": {
+            "type": "integer"
+          },
+          "fee_micros": {
+            "type": "integer"
+          },
+          "total_micros": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount_micros",
+          "fee_micros",
+          "total_micros"
+        ]
+      },
+      "binding": {
+        "path_inputs": {},
+        "query_inputs": [
+          "amount_micros"
+        ],
+        "body_inputs": []
+      },
+      "contract_sha256": "28c076b8616424691aa9d672077733d56ecb5a9878af9caa5908ba1a7b1f431f"
+    },
+    {
+      "id": "reports.credits_spend",
+      "version": "1",
+      "summary": "What credits paid each UTC day, for inference and for computers and drives, and which keys spent it.",
+      "method": "GET",
+      "path": "/credits/spend",
+      "permissions": [
+        "billing:read"
+      ],
+      "scope": "project",
+      "access": "read",
+      "aliases": [
+        "caveman_reports.credits_spend"
+      ],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90,
+            "description": "UTC days back from today, 30 when absent."
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "models_micros": {
+                  "type": "integer"
+                },
+                "sandboxes_micros": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "date",
+                "models_micros",
+                "sandboxes_micros"
+              ]
+            }
+          },
+          "by_key": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "key_id": {
+                  "type": "string"
+                },
+                "key_name": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "project_id": {
+                  "type": "string"
+                },
+                "project_name": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "micros": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "key_id",
+                "key_name",
+                "project_id",
+                "project_name",
+                "micros"
+              ]
+            }
+          },
+          "by_model": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "model": {
+                  "type": "string"
+                },
+                "micros": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "model",
+                "micros"
+              ]
+            }
+          }
+        },
+        "required": [
+          "days",
+          "by_key",
+          "by_model"
+        ]
+      },
+      "binding": {
+        "path_inputs": {},
+        "query_inputs": [
+          "days"
+        ],
+        "body_inputs": []
+      },
+      "contract_sha256": "0ae869f373800ff1750a59856ef57f48b514a6fc7acc39626df32b9ea7c7068b"
+    },
+    {
+      "id": "reports.credits_transactions",
+      "version": "1",
+      "summary": "Money into and out of the organization's credits, newest first: purchases, automatic reloads, grants, refunds, disputes and expiries.",
+      "method": "GET",
+      "path": "/credits/transactions",
+      "permissions": [
+        "billing:read"
+      ],
+      "scope": "project",
+      "access": "read",
+      "aliases": [
+        "caveman_reports.credits_transactions"
+      ],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows per page, 50 when absent."
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "description": "next_cursor from the page before."
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "amount_micros": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "fee_micros": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "card": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "brand": {
+                          "type": "string"
+                        },
+                        "last4": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "brand",
+                        "last4"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "expires_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "invoice_url": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "at",
+                "kind",
+                "amount_micros",
+                "fee_micros",
+                "status",
+                "card",
+                "expires_at",
+                "invoice_url",
+                "note"
+              ]
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "binding": {
+        "path_inputs": {},
+        "query_inputs": [
+          "limit",
+          "cursor"
+        ],
+        "body_inputs": []
+      },
+      "contract_sha256": "a875d2488e46fe2ebe474d1997462dd4e6b16f1ba0f6ca0eaab0c0ea550ab16e"
     },
     {
       "id": "human.data_requests",
@@ -10184,6 +11802,422 @@
       "contract_sha256": "76e5b6f9c5ca63b187cb25866c64837b2e3735b5a09dc8947887916fd892670a"
     },
     {
+      "id": "reports.generations",
+      "version": "1",
+      "summary": "reports: generations",
+      "method": "GET",
+      "path": "/generations",
+      "permissions": [
+        "trace:read_metadata"
+      ],
+      "scope": "project",
+      "access": "read",
+      "aliases": [
+        "caveman_reports.generations"
+      ],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "enum": [
+              "7d",
+              "14d",
+              "30d",
+              "60d",
+              "90d"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "key_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Only requests made with this key."
+          },
+          "model": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}/[A-Za-z0-9][A-Za-z0-9._:@+/-]{0,255}$",
+            "description": "A model slug such as z-ai/glm-5.3."
+          },
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "The provider that answered, such as deepinfra."
+          },
+          "paid_by": {
+            "enum": [
+              "credits",
+              "byok"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "pattern": "^(ok|error|[1-5][0-9]{2})$",
+            "description": "ok, error or an HTTP status such as 429."
+          },
+          "fell_back": {
+            "type": "boolean",
+            "description": "Only requests another provider finished (true) or the first one did (false)."
+          },
+          "before": {
+            "type": "string",
+            "minLength": 1,
+            "description": "next_cursor from the page before."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "project_id": {
+                  "type": "string"
+                },
+                "key_id": {
+                  "type": "string"
+                },
+                "key_name": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "upstream_model": {
+                  "type": "string"
+                },
+                "paid_by": {
+                  "type": "string"
+                },
+                "input_tokens": {
+                  "type": "integer"
+                },
+                "cached_input_tokens": {
+                  "type": "integer"
+                },
+                "output_tokens": {
+                  "type": "integer"
+                },
+                "cost_micros": {
+                  "type": "integer"
+                },
+                "ttft_ms": {
+                  "type": "integer"
+                },
+                "duration_ms": {
+                  "type": "integer"
+                },
+                "status": {
+                  "type": "integer"
+                },
+                "attempts": {
+                  "type": "integer"
+                },
+                "fell_back": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "at",
+                "project_id",
+                "key_id",
+                "key_name",
+                "model",
+                "provider",
+                "upstream_model",
+                "paid_by",
+                "input_tokens",
+                "cached_input_tokens",
+                "output_tokens",
+                "cost_micros",
+                "ttft_ms",
+                "duration_ms",
+                "status",
+                "attempts",
+                "fell_back"
+              ]
+            }
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "binding": {
+        "path_inputs": {},
+        "query_inputs": [
+          "window",
+          "from",
+          "to",
+          "key_id",
+          "model",
+          "provider",
+          "paid_by",
+          "status",
+          "fell_back",
+          "before",
+          "limit"
+        ],
+        "body_inputs": []
+      },
+      "contract_sha256": "a2e7a23ab0605c7700766c2304b89aec9e63b8d772f71b0220cf16656e31b65f"
+    },
+    {
+      "id": "reports.generation",
+      "version": "1",
+      "summary": "reports: generation",
+      "method": "GET",
+      "path": "/generations/{id}",
+      "permissions": [
+        "trace:read_metadata"
+      ],
+      "scope": "project",
+      "access": "read",
+      "aliases": [
+        "caveman_reports.generation"
+      ],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "key_name": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "upstream_model": {
+            "type": "string"
+          },
+          "paid_by": {
+            "type": "string"
+          },
+          "input_tokens": {
+            "type": "integer"
+          },
+          "cached_input_tokens": {
+            "type": "integer"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "ttft_ms": {
+            "type": "integer"
+          },
+          "duration_ms": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "fell_back": {
+            "type": "boolean"
+          },
+          "attempt_list": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "attempt": {
+                  "type": "integer"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "upstream_model": {
+                  "type": "string"
+                },
+                "region": {
+                  "type": "string"
+                },
+                "paid_by": {
+                  "type": "string"
+                },
+                "outcome": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "integer"
+                },
+                "error_class": {
+                  "type": "string"
+                },
+                "ttft_ms": {
+                  "type": "integer"
+                },
+                "duration_ms": {
+                  "type": "integer"
+                },
+                "cost_micros": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "attempt",
+                "model",
+                "provider",
+                "upstream_model",
+                "region",
+                "paid_by",
+                "outcome",
+                "status",
+                "error_class",
+                "ttft_ms",
+                "duration_ms",
+                "cost_micros"
+              ]
+            }
+          },
+          "savings": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "micros": {
+                    "type": "integer"
+                  },
+                  "input_tokens_removed": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "label",
+                  "method",
+                  "micros",
+                  "input_tokens_removed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "project_id",
+          "key_id",
+          "key_name",
+          "model",
+          "provider",
+          "upstream_model",
+          "paid_by",
+          "input_tokens",
+          "cached_input_tokens",
+          "output_tokens",
+          "cost_micros",
+          "ttft_ms",
+          "duration_ms",
+          "status",
+          "attempts",
+          "fell_back",
+          "attempt_list",
+          "savings"
+        ]
+      },
+      "binding": {
+        "path_inputs": {
+          "id": "id"
+        },
+        "query_inputs": [],
+        "body_inputs": []
+      },
+      "contract_sha256": "193ff3cd21ec1bfc50950e45c5ed3bffb116e3c2b94283b7042b5e2290735453"
+    },
+    {
       "id": "human.imports",
       "version": "1",
       "summary": "human: imports",
@@ -13813,6 +15847,109 @@
         "legacy": true
       },
       "contract_sha256": "36f9f68fa8cd06429b2829726abae2ece69c4f243ecea0a4e0450ac6aa69b26f"
+    },
+    {
+      "id": "reports.model_usage",
+      "version": "1",
+      "summary": "reports: model_usage",
+      "method": "GET",
+      "path": "/models/{maker}/{model}/usage",
+      "permissions": [
+        "trace:read_metadata"
+      ],
+      "scope": "project",
+      "access": "read",
+      "aliases": [
+        "caveman_reports.model_usage"
+      ],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90,
+            "description": "UTC days back, 30 when absent."
+          },
+          "maker": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "maker",
+          "model"
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "micros": {
+            "type": "integer"
+          },
+          "input_tokens": {
+            "type": "integer"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "requests": {
+            "type": "integer"
+          },
+          "fell_back_requests": {
+            "type": "integer"
+          },
+          "savings_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "savings_label": {
+            "type": "string"
+          },
+          "days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "micros",
+          "input_tokens",
+          "output_tokens",
+          "requests",
+          "fell_back_requests",
+          "savings_micros",
+          "savings_label",
+          "days"
+        ]
+      },
+      "binding": {
+        "path_inputs": {
+          "maker": "maker",
+          "model": "model"
+        },
+        "query_inputs": [
+          "days"
+        ],
+        "body_inputs": []
+      },
+      "contract_sha256": "2f3ce2889d269e2c49881b87c09c4b7d436e8e2c31504661ce936a88f3e8d4f5"
     },
     {
       "id": "fixes.list_opportunities",
@@ -104005,9 +106142,6 @@
                 },
                 "session_id": {
                   "type": "string"
-                },
-                "recovery_handle": {
-                  "type": "string"
                 }
               },
               "required": [
@@ -104043,7 +106177,7 @@
         ],
         "body_inputs": []
       },
-      "contract_sha256": "e597d3879638c3c03cfa1e8ba7d9aff6eded0b881c5f59980ce8261510d8dfa1"
+      "contract_sha256": "b30360e0c321cda97fdde80ea6494075caeaf7d4d901fc9c7e9ca074765911c2"
     },
     {
       "id": "traces.get",
@@ -104228,9 +106362,6 @@
           },
           "session_id": {
             "type": "string"
-          },
-          "recovery_handle": {
-            "type": "string"
           }
         },
         "required": [
@@ -104250,7 +106381,7 @@
         ],
         "body_inputs": []
       },
-      "contract_sha256": "ffab924cccd4888360cd2883fcfc5cc3efae0abf469f558f5b055a54a72443c0"
+      "contract_sha256": "0ba639e884e6cde527fbcbe5f60e347b3f7364c10cefe24df07b2e0bda282e4a"
     },
     {
       "id": "traces.spans",

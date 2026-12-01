@@ -233,7 +233,7 @@ cvm sql "SELECT model, count() AS n FROM requests GROUP BY model ORDER BY n DESC
 
 ## API reference
 
-The [operation catalog](./contracts/operations.public.json) lists 389 public operations in this checkout. Browse them in the terminal with `cvm tools list`.
+The [operation catalog](./contracts/operations.public.json) lists 397 public operations in this checkout. Browse them in the terminal with `cvm tools list`.
 
 | TypeScript entry point | Use |
 |---|---|

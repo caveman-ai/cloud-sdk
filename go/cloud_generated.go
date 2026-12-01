@@ -586,13 +586,39 @@ type CiSuitesOutput struct {
 type ComputersCreateInputIdle struct {
 	PauseAfterSeconds *int `json:"pause_after_seconds,omitempty"`
 }
+type ComputersCreateInputNetworkPolicy struct {
+	AllowDomains []string `json:"allow_domains,omitempty"`
+	DenyDomains  []string `json:"deny_domains,omitempty"`
+	AllowCidrs   []string `json:"allow_cidrs,omitempty"`
+	DenyCidrs    []string `json:"deny_cidrs,omitempty"`
+	AuditLogs    *bool    `json:"audit_logs,omitempty"`
+}
+type ComputersCreateInputMountsItem struct {
+	VolumeId  *string `json:"volume_id,omitempty"`
+	DriveId   *string `json:"drive_id,omitempty"`
+	MountPath string  `json:"mount_path"`
+	ReadOnly  *bool   `json:"read_only,omitempty"`
+}
 type ComputersCreateInput struct {
-	Size              *string                   `json:"size,omitempty"`
-	Name              *string                   `json:"name,omitempty"`
-	SleepAfterSeconds *int                      `json:"sleep_after_seconds,omitempty"`
-	Idle              *ComputersCreateInputIdle `json:"idle,omitempty"`
-	LifetimeSeconds   *int                      `json:"lifetime_seconds,omitempty"`
-	Network           *string                   `json:"network,omitempty"`
+	Size                        *string                            `json:"size,omitempty"`
+	Name                        *string                            `json:"name,omitempty"`
+	SleepAfterSeconds           *int                               `json:"sleep_after_seconds,omitempty"`
+	Idle                        *ComputersCreateInputIdle          `json:"idle,omitempty"`
+	LifetimeSeconds             *int                               `json:"lifetime_seconds,omitempty"`
+	Network                     *string                            `json:"network,omitempty"`
+	NetworkPolicy               *ComputersCreateInputNetworkPolicy `json:"network_policy,omitempty"`
+	Package                     *string                            `json:"package,omitempty"`
+	ComputeClass                *string                            `json:"compute_class,omitempty"`
+	ExecutionTarget             *string                            `json:"execution_target,omitempty"`
+	Region                      *string                            `json:"region,omitempty"`
+	NestedKvm                   *bool                              `json:"nested_kvm,omitempty"`
+	WakeOnHttp                  *bool                              `json:"wake_on_http,omitempty"`
+	AutoSnapshotIntervalSeconds *int                               `json:"auto_snapshot_interval_seconds,omitempty"`
+	AutoSnapshotKeep            *int                               `json:"auto_snapshot_keep,omitempty"`
+	EndUserId                   *string                            `json:"end_user_id,omitempty"`
+	Mounts                      []ComputersCreateInputMountsItem   `json:"mounts,omitempty"`
+	Image                       *string                            `json:"image,omitempty"`
+	Environment                 *string                            `json:"environment,omitempty"`
 }
 type ComputersCreateOutputRuntimesItem struct {
 	Id             string          `json:"id"`
@@ -623,42 +649,54 @@ type ComputersCreateOutputIdle struct {
 	PauseAfterSeconds int `json:"pause_after_seconds"`
 }
 type ComputersCreateOutput struct {
-	Id                 string                              `json:"id"`
-	OrganizationId     string                              `json:"organization_id"`
-	PoolId             json.RawMessage                     `json:"pool_id"`
-	Name               string                              `json:"name"`
-	Driver             string                              `json:"driver"`
-	Size               string                              `json:"size"`
-	Build              string                              `json:"build"`
-	DesiredState       string                              `json:"desired_state"`
-	DesiredGeneration  int                                 `json:"desired_generation"`
-	ObservedState      string                              `json:"observed_state"`
-	ObservedGeneration int                                 `json:"observed_generation"`
-	ObservedReason     string                              `json:"observed_reason"`
-	ObservedAt         json.RawMessage                     `json:"observed_at"`
-	CreatedAt          string                              `json:"created_at"`
-	UpdatedAt          string                              `json:"updated_at"`
-	ObservedReasonCode json.RawMessage                     `json:"observed_reason_code,omitempty"`
-	Image              string                              `json:"image"`
-	ImageCurrent       bool                                `json:"image_current"`
-	RuntimeOutdated    bool                                `json:"runtime_outdated"`
-	DeepAsleep         bool                                `json:"deep_asleep"`
-	Updating           *string                             `json:"updating,omitempty"`
-	Runtimes           []ComputersCreateOutputRuntimesItem `json:"runtimes,omitempty"`
-	SleepReason        *string                             `json:"sleep_reason,omitempty"`
-	ResetsAt           json.RawMessage                     `json:"resets_at,omitempty"`
-	ProjectKey         *string                             `json:"project_key,omitempty"`
-	Room               json.RawMessage                     `json:"room,omitempty"`
-	Chats              []ComputersCreateOutputChatsItem    `json:"chats,omitempty"`
-	DiskLostAt         json.RawMessage                     `json:"disk_lost_at,omitempty"`
-	DiskLostReason     *string                             `json:"disk_lost_reason,omitempty"`
-	Bare               bool                                `json:"bare"`
-	SleepAfterSeconds  int                                 `json:"sleep_after_seconds"`
-	Idle               ComputersCreateOutputIdle           `json:"idle"`
-	ExpiresAt          json.RawMessage                     `json:"expires_at,omitempty"`
-	Network            json.RawMessage                     `json:"network,omitempty"`
-	ExecUrl            json.RawMessage                     `json:"exec_url,omitempty"`
-	Environment        json.RawMessage                     `json:"environment,omitempty"`
+	Id                          string                              `json:"id"`
+	OrganizationId              string                              `json:"organization_id"`
+	PoolId                      json.RawMessage                     `json:"pool_id"`
+	Name                        string                              `json:"name"`
+	Driver                      string                              `json:"driver"`
+	Size                        string                              `json:"size"`
+	Build                       string                              `json:"build"`
+	DesiredState                string                              `json:"desired_state"`
+	DesiredGeneration           int                                 `json:"desired_generation"`
+	ObservedState               string                              `json:"observed_state"`
+	ObservedGeneration          int                                 `json:"observed_generation"`
+	ObservedReason              string                              `json:"observed_reason"`
+	ObservedAt                  json.RawMessage                     `json:"observed_at"`
+	CreatedAt                   string                              `json:"created_at"`
+	UpdatedAt                   string                              `json:"updated_at"`
+	ObservedReasonCode          json.RawMessage                     `json:"observed_reason_code,omitempty"`
+	Image                       string                              `json:"image"`
+	ImageCurrent                bool                                `json:"image_current"`
+	RuntimeOutdated             bool                                `json:"runtime_outdated"`
+	DeepAsleep                  bool                                `json:"deep_asleep"`
+	Updating                    *string                             `json:"updating,omitempty"`
+	Runtimes                    []ComputersCreateOutputRuntimesItem `json:"runtimes,omitempty"`
+	SleepReason                 *string                             `json:"sleep_reason,omitempty"`
+	ResetsAt                    json.RawMessage                     `json:"resets_at,omitempty"`
+	ProjectKey                  *string                             `json:"project_key,omitempty"`
+	Room                        json.RawMessage                     `json:"room,omitempty"`
+	Chats                       []ComputersCreateOutputChatsItem    `json:"chats,omitempty"`
+	DiskLostAt                  json.RawMessage                     `json:"disk_lost_at,omitempty"`
+	DiskLostReason              *string                             `json:"disk_lost_reason,omitempty"`
+	Bare                        bool                                `json:"bare"`
+	SleepAfterSeconds           int                                 `json:"sleep_after_seconds"`
+	Idle                        ComputersCreateOutputIdle           `json:"idle"`
+	ExpiresAt                   json.RawMessage                     `json:"expires_at,omitempty"`
+	Network                     json.RawMessage                     `json:"network,omitempty"`
+	NetworkPolicy               json.RawMessage                     `json:"network_policy,omitempty"`
+	Package                     *string                             `json:"package,omitempty"`
+	EndUserId                   json.RawMessage                     `json:"end_user_id,omitempty"`
+	WakeOnHttp                  *bool                               `json:"wake_on_http,omitempty"`
+	ForkMode                    json.RawMessage                     `json:"fork_mode,omitempty"`
+	NestedKvm                   *bool                               `json:"nested_kvm,omitempty"`
+	ComputeClass                *string                             `json:"compute_class,omitempty"`
+	Region                      *string                             `json:"region,omitempty"`
+	AutoSnapshotIntervalSeconds *int                                `json:"auto_snapshot_interval_seconds,omitempty"`
+	AutoSnapshotKeep            *int                                `json:"auto_snapshot_keep,omitempty"`
+	ExecutionTarget             *string                             `json:"execution_target,omitempty"`
+	MacRuntimeId                json.RawMessage                     `json:"mac_runtime_id,omitempty"`
+	ExecUrl                     json.RawMessage                     `json:"exec_url,omitempty"`
+	Environment                 json.RawMessage                     `json:"environment,omitempty"`
 }
 type ComputersDeleteInput struct {
 	ComputerId string `json:"computer_id"`
@@ -708,17 +746,23 @@ type ComputersDeleteSnapshotOutputRestore struct {
 	Reason     string          `json:"reason"`
 }
 type ComputersDeleteSnapshotOutput struct {
-	Id             string                               `json:"id"`
-	OrganizationId string                               `json:"organization_id"`
-	ComputerId     string                               `json:"computer_id"`
-	Name           string                               `json:"name"`
-	Size           string                               `json:"size"`
-	State          string                               `json:"state"`
-	ReasonCode     json.RawMessage                      `json:"reason_code"`
-	Reason         string                               `json:"reason"`
-	CreatedAt      string                               `json:"created_at"`
-	ReadyAt        json.RawMessage                      `json:"ready_at"`
-	Restore        ComputersDeleteSnapshotOutputRestore `json:"restore"`
+	Id              string                               `json:"id"`
+	OrganizationId  string                               `json:"organization_id"`
+	ComputerId      string                               `json:"computer_id"`
+	Name            string                               `json:"name"`
+	Size            string                               `json:"size"`
+	Kind            *string                              `json:"kind,omitempty"`
+	Codec           *string                              `json:"codec,omitempty"`
+	LayerKey        json.RawMessage                      `json:"layer_key,omitempty"`
+	LayerDigest     json.RawMessage                      `json:"layer_digest,omitempty"`
+	MemoryBytes     *int                                 `json:"memory_bytes,omitempty"`
+	CompressedBytes *int                                 `json:"compressed_bytes,omitempty"`
+	State           string                               `json:"state"`
+	ReasonCode      json.RawMessage                      `json:"reason_code"`
+	Reason          string                               `json:"reason"`
+	CreatedAt       string                               `json:"created_at"`
+	ReadyAt         json.RawMessage                      `json:"ready_at"`
+	Restore         ComputersDeleteSnapshotOutputRestore `json:"restore"`
 }
 type ComputersForkSnapshotInputIdle struct {
 	PauseAfterSeconds *int `json:"pause_after_seconds,omitempty"`
@@ -740,45 +784,57 @@ type ComputersGetInput struct {
 type ComputersGetOutputRuntimesItem = ComputersCreateOutputRuntimesItem
 type ComputersGetOutputChatsItem = ComputersCreateOutputChatsItem
 type ComputersGetOutput struct {
-	Id                 string                           `json:"id"`
-	OrganizationId     string                           `json:"organization_id"`
-	PoolId             json.RawMessage                  `json:"pool_id"`
-	Name               string                           `json:"name"`
-	Driver             string                           `json:"driver"`
-	Size               string                           `json:"size"`
-	Build              string                           `json:"build"`
-	DesiredState       string                           `json:"desired_state"`
-	DesiredGeneration  int                              `json:"desired_generation"`
-	ObservedState      string                           `json:"observed_state"`
-	ObservedGeneration int                              `json:"observed_generation"`
-	ObservedReason     string                           `json:"observed_reason"`
-	ObservedAt         json.RawMessage                  `json:"observed_at"`
-	CreatedAt          string                           `json:"created_at"`
-	UpdatedAt          string                           `json:"updated_at"`
-	ObservedReasonCode json.RawMessage                  `json:"observed_reason_code,omitempty"`
-	Image              string                           `json:"image"`
-	ImageCurrent       bool                             `json:"image_current"`
-	RuntimeOutdated    bool                             `json:"runtime_outdated"`
-	DeepAsleep         bool                             `json:"deep_asleep"`
-	Updating           *string                          `json:"updating,omitempty"`
-	Runtimes           []ComputersGetOutputRuntimesItem `json:"runtimes,omitempty"`
-	SleepReason        *string                          `json:"sleep_reason,omitempty"`
-	ResetsAt           json.RawMessage                  `json:"resets_at,omitempty"`
-	ProjectKey         *string                          `json:"project_key,omitempty"`
-	Room               json.RawMessage                  `json:"room,omitempty"`
-	Chats              []ComputersGetOutputChatsItem    `json:"chats,omitempty"`
-	DiskLostAt         json.RawMessage                  `json:"disk_lost_at,omitempty"`
-	DiskLostReason     *string                          `json:"disk_lost_reason,omitempty"`
-	CreatedBy          json.RawMessage                  `json:"created_by,omitempty"`
-	ServiceAccountId   json.RawMessage                  `json:"service_account_id,omitempty"`
-	ServiceAccountName json.RawMessage                  `json:"service_account_name,omitempty"`
-	Bare               *bool                            `json:"bare,omitempty"`
-	SleepAfterSeconds  *int                             `json:"sleep_after_seconds,omitempty"`
-	Idle               json.RawMessage                  `json:"idle,omitempty"`
-	ExpiresAt          json.RawMessage                  `json:"expires_at,omitempty"`
-	Network            json.RawMessage                  `json:"network,omitempty"`
-	ExecUrl            json.RawMessage                  `json:"exec_url,omitempty"`
-	Usage              json.RawMessage                  `json:"usage,omitempty"`
+	Id                          string                           `json:"id"`
+	OrganizationId              string                           `json:"organization_id"`
+	PoolId                      json.RawMessage                  `json:"pool_id"`
+	Name                        string                           `json:"name"`
+	Driver                      string                           `json:"driver"`
+	Size                        string                           `json:"size"`
+	Build                       string                           `json:"build"`
+	DesiredState                string                           `json:"desired_state"`
+	DesiredGeneration           int                              `json:"desired_generation"`
+	ObservedState               string                           `json:"observed_state"`
+	ObservedGeneration          int                              `json:"observed_generation"`
+	ObservedReason              string                           `json:"observed_reason"`
+	ObservedAt                  json.RawMessage                  `json:"observed_at"`
+	CreatedAt                   string                           `json:"created_at"`
+	UpdatedAt                   string                           `json:"updated_at"`
+	ObservedReasonCode          json.RawMessage                  `json:"observed_reason_code,omitempty"`
+	Image                       string                           `json:"image"`
+	ImageCurrent                bool                             `json:"image_current"`
+	RuntimeOutdated             bool                             `json:"runtime_outdated"`
+	DeepAsleep                  bool                             `json:"deep_asleep"`
+	Updating                    *string                          `json:"updating,omitempty"`
+	Runtimes                    []ComputersGetOutputRuntimesItem `json:"runtimes,omitempty"`
+	SleepReason                 *string                          `json:"sleep_reason,omitempty"`
+	ResetsAt                    json.RawMessage                  `json:"resets_at,omitempty"`
+	ProjectKey                  *string                          `json:"project_key,omitempty"`
+	Room                        json.RawMessage                  `json:"room,omitempty"`
+	Chats                       []ComputersGetOutputChatsItem    `json:"chats,omitempty"`
+	DiskLostAt                  json.RawMessage                  `json:"disk_lost_at,omitempty"`
+	DiskLostReason              *string                          `json:"disk_lost_reason,omitempty"`
+	CreatedBy                   json.RawMessage                  `json:"created_by,omitempty"`
+	ServiceAccountId            json.RawMessage                  `json:"service_account_id,omitempty"`
+	ServiceAccountName          json.RawMessage                  `json:"service_account_name,omitempty"`
+	Bare                        *bool                            `json:"bare,omitempty"`
+	SleepAfterSeconds           *int                             `json:"sleep_after_seconds,omitempty"`
+	Idle                        json.RawMessage                  `json:"idle,omitempty"`
+	ExpiresAt                   json.RawMessage                  `json:"expires_at,omitempty"`
+	Network                     json.RawMessage                  `json:"network,omitempty"`
+	NetworkPolicy               json.RawMessage                  `json:"network_policy,omitempty"`
+	Package                     *string                          `json:"package,omitempty"`
+	EndUserId                   json.RawMessage                  `json:"end_user_id,omitempty"`
+	WakeOnHttp                  *bool                            `json:"wake_on_http,omitempty"`
+	ForkMode                    json.RawMessage                  `json:"fork_mode,omitempty"`
+	NestedKvm                   *bool                            `json:"nested_kvm,omitempty"`
+	ComputeClass                *string                          `json:"compute_class,omitempty"`
+	Region                      *string                          `json:"region,omitempty"`
+	AutoSnapshotIntervalSeconds *int                             `json:"auto_snapshot_interval_seconds,omitempty"`
+	AutoSnapshotKeep            *int                             `json:"auto_snapshot_keep,omitempty"`
+	ExecutionTarget             *string                          `json:"execution_target,omitempty"`
+	MacRuntimeId                json.RawMessage                  `json:"mac_runtime_id,omitempty"`
+	ExecUrl                     json.RawMessage                  `json:"exec_url,omitempty"`
+	Usage                       json.RawMessage                  `json:"usage,omitempty"`
 }
 type ComputersGetSnapshotInput = ComputersDeleteSnapshotInput
 type ComputersGetSnapshotOutput = ComputersDeleteSnapshotOutput
@@ -788,12 +844,13 @@ type ComputersListInput struct {
 }
 type ComputersListOutputComputersItem = ComputersGetOutput
 type ComputersListOutput struct {
-	Computers      []ComputersListOutputComputersItem `json:"computers"`
-	CloudComputers bool                               `json:"cloud_computers"`
-	ComputersApi   *bool                              `json:"computers_api,omitempty"`
-	NextCursor     *string                            `json:"next_cursor,omitempty"`
-	Sizes          []string                           `json:"sizes,omitempty"`
-	MaxSize        *string                            `json:"max_size,omitempty"`
+	Computers          []ComputersListOutputComputersItem `json:"computers"`
+	CloudComputers     bool                               `json:"cloud_computers"`
+	CavemanOnComputers *bool                              `json:"caveman_on_computers,omitempty"`
+	ComputersApi       *bool                              `json:"computers_api,omitempty"`
+	NextCursor         *string                            `json:"next_cursor,omitempty"`
+	Sizes              []string                           `json:"sizes,omitempty"`
+	MaxSize            *string                            `json:"max_size,omitempty"`
 }
 type ComputersListSnapshotsInput = ComputersDeleteInput
 type ComputersListSnapshotsOutputSnapshotsItem = ComputersDeleteSnapshotOutput
@@ -804,10 +861,42 @@ type ComputersRestoreSnapshotInput = ComputersDeleteSnapshotInput
 type ComputersRestoreSnapshotOutput = ComputersDeleteSnapshotOutput
 type ComputersResumeInput = ComputersDeleteInput
 type ComputersResumeOutput = ComputersDeleteOutput
+type ComputersRunInputIdle struct {
+	PauseAfterSeconds *int `json:"pause_after_seconds,omitempty"`
+}
+type ComputersRunInput struct {
+	Cmd               string                 `json:"cmd"`
+	SandboxId         *string                `json:"sandbox_id,omitempty"`
+	Name              *string                `json:"name,omitempty"`
+	Size              *string                `json:"size,omitempty"`
+	Network           *string                `json:"network,omitempty"`
+	Image             *string                `json:"image,omitempty"`
+	Environment       *string                `json:"environment,omitempty"`
+	Files             map[string]any         `json:"files,omitempty"`
+	Env               map[string]any         `json:"env,omitempty"`
+	TimeoutSeconds    *int                   `json:"timeout_seconds,omitempty"`
+	KeepAlive         *bool                  `json:"keep_alive,omitempty"`
+	SleepAfterSeconds *int                   `json:"sleep_after_seconds,omitempty"`
+	LifetimeSeconds   *int                   `json:"lifetime_seconds,omitempty"`
+	Idle              *ComputersRunInputIdle `json:"idle,omitempty"`
+}
+type ComputersRunOutput struct {
+	SandboxId  string `json:"sandbox_id"`
+	Created    bool   `json:"created"`
+	KeptAlive  bool   `json:"kept_alive"`
+	State      string `json:"state"`
+	ExitCode   int    `json:"exit_code"`
+	Stdout     string `json:"stdout"`
+	Stderr     string `json:"stderr"`
+	BootMs     int    `json:"boot_ms"`
+	DurationMs int    `json:"duration_ms"`
+}
 type ComputersSleepInput = ComputersDeleteInput
 type ComputersSleepOutput = ComputersDeleteOutput
 type ComputersTakeSnapshotInput struct {
 	Name       *string `json:"name,omitempty"`
+	Kind       *string `json:"kind,omitempty"`
+	Codec      *string `json:"codec,omitempty"`
 	ComputerId string  `json:"computer_id"`
 }
 type ComputersTakeSnapshotOutput = ComputersDeleteSnapshotOutput
@@ -5452,6 +5541,8 @@ type ReportsBillingUsageOutput struct {
 	ProjectedDueMicros  json.RawMessage                         `json:"projected_due_micros"`
 	TrialEndsAt         json.RawMessage                         `json:"trial_ends_at"`
 	TeamTrialDays       int                                     `json:"team_trial_days"`
+	ConcurrencyPacks    int                                     `json:"concurrency_packs"`
+	WorkspaceLimits     json.RawMessage                         `json:"workspace_limits,omitempty"`
 }
 type ReportsCacheInput = FixesListOpportunitiesInput
 type ReportsCacheOutput struct {
@@ -5507,6 +5598,69 @@ type ReportsCostsOutput struct {
 	PricingAccounting              ReportsCostsOutputPricingAccounting `json:"pricing_accounting"`
 	ImportedSpendBasis             string                              `json:"imported_spend_basis"`
 	SubscriptionUnpricedRows       int                                 `json:"subscription_unpriced_rows"`
+}
+type ReportsCreditsOutput struct {
+	Available             bool            `json:"available"`
+	BalanceMicros         json.RawMessage `json:"balance_micros"`
+	HeldMicros            json.RawMessage `json:"held_micros"`
+	Spend                 json.RawMessage `json:"spend"`
+	RunwayDays            json.RawMessage `json:"runway_days"`
+	AutoReload            json.RawMessage `json:"auto_reload"`
+	Purchase              json.RawMessage `json:"purchase"`
+	LowBalanceAlertMicros json.RawMessage `json:"low_balance_alert_micros"`
+	ContributorOptIn      json.RawMessage `json:"contributor_opt_in"`
+}
+type ReportsCreditsQuoteInput struct {
+	AmountMicros int `json:"amount_micros"`
+}
+type ReportsCreditsQuoteOutput struct {
+	AmountMicros int `json:"amount_micros"`
+	FeeMicros    int `json:"fee_micros"`
+	TotalMicros  int `json:"total_micros"`
+}
+type ReportsCreditsSpendInput struct {
+	Days *int `json:"days,omitempty"`
+}
+type ReportsCreditsSpendOutputDaysItem struct {
+	Date            string `json:"date"`
+	ModelsMicros    int    `json:"models_micros"`
+	SandboxesMicros int    `json:"sandboxes_micros"`
+}
+type ReportsCreditsSpendOutputByKeyItem struct {
+	KeyId       string          `json:"key_id"`
+	KeyName     json.RawMessage `json:"key_name"`
+	ProjectId   string          `json:"project_id"`
+	ProjectName json.RawMessage `json:"project_name"`
+	Micros      int             `json:"micros"`
+}
+type ReportsCreditsSpendOutputByModelItem struct {
+	Model  string `json:"model"`
+	Micros int    `json:"micros"`
+}
+type ReportsCreditsSpendOutput struct {
+	Days    []ReportsCreditsSpendOutputDaysItem    `json:"days"`
+	ByKey   []ReportsCreditsSpendOutputByKeyItem   `json:"by_key"`
+	ByModel []ReportsCreditsSpendOutputByModelItem `json:"by_model"`
+}
+type ReportsCreditsTransactionsInput struct {
+	Limit  *int    `json:"limit,omitempty"`
+	Cursor *string `json:"cursor,omitempty"`
+}
+type ReportsCreditsTransactionsOutputItemsItem struct {
+	Id           string          `json:"id"`
+	At           string          `json:"at"`
+	Kind         string          `json:"kind"`
+	AmountMicros json.RawMessage `json:"amount_micros"`
+	FeeMicros    json.RawMessage `json:"fee_micros"`
+	Status       string          `json:"status"`
+	Card         json.RawMessage `json:"card"`
+	ExpiresAt    json.RawMessage `json:"expires_at"`
+	InvoiceUrl   json.RawMessage `json:"invoice_url"`
+	Note         string          `json:"note"`
+}
+type ReportsCreditsTransactionsOutput struct {
+	Items      []ReportsCreditsTransactionsOutputItemsItem `json:"items"`
+	NextCursor *string                                     `json:"next_cursor"`
 }
 type ReportsDevAgentsInput struct {
 	From       *string `json:"from,omitempty"`
@@ -5605,6 +5759,82 @@ type ReportsFleetOutput struct {
 	Workflows    []ReportsFleetOutputWorkflowsItem  `json:"workflows"`
 	BasisNotes   ReportsFleetOutputBasisNotes       `json:"basis_notes"`
 }
+type ReportsGenerationInput struct {
+	Id string `json:"id"`
+}
+type ReportsGenerationOutputAttemptListItem struct {
+	Attempt       int    `json:"attempt"`
+	Model         string `json:"model"`
+	Provider      string `json:"provider"`
+	UpstreamModel string `json:"upstream_model"`
+	Region        string `json:"region"`
+	PaidBy        string `json:"paid_by"`
+	Outcome       string `json:"outcome"`
+	Status        int    `json:"status"`
+	ErrorClass    string `json:"error_class"`
+	TtftMs        int    `json:"ttft_ms"`
+	DurationMs    int    `json:"duration_ms"`
+	CostMicros    int    `json:"cost_micros"`
+}
+type ReportsGenerationOutput struct {
+	Id                string                                   `json:"id"`
+	At                string                                   `json:"at"`
+	ProjectId         string                                   `json:"project_id"`
+	KeyId             string                                   `json:"key_id"`
+	KeyName           string                                   `json:"key_name"`
+	Model             string                                   `json:"model"`
+	Provider          string                                   `json:"provider"`
+	UpstreamModel     string                                   `json:"upstream_model"`
+	PaidBy            string                                   `json:"paid_by"`
+	InputTokens       int                                      `json:"input_tokens"`
+	CachedInputTokens int                                      `json:"cached_input_tokens"`
+	OutputTokens      int                                      `json:"output_tokens"`
+	CostMicros        int                                      `json:"cost_micros"`
+	TtftMs            int                                      `json:"ttft_ms"`
+	DurationMs        int                                      `json:"duration_ms"`
+	Status            int                                      `json:"status"`
+	Attempts          int                                      `json:"attempts"`
+	FellBack          bool                                     `json:"fell_back"`
+	AttemptList       []ReportsGenerationOutputAttemptListItem `json:"attempt_list"`
+	Savings           json.RawMessage                          `json:"savings"`
+}
+type ReportsGenerationsInput struct {
+	Window   *string `json:"window,omitempty"`
+	From     *string `json:"from,omitempty"`
+	To       *string `json:"to,omitempty"`
+	KeyId    *string `json:"key_id,omitempty"`
+	Model    *string `json:"model,omitempty"`
+	Provider *string `json:"provider,omitempty"`
+	PaidBy   *string `json:"paid_by,omitempty"`
+	Status   *string `json:"status,omitempty"`
+	FellBack *bool   `json:"fell_back,omitempty"`
+	Before   *string `json:"before,omitempty"`
+	Limit    *int    `json:"limit,omitempty"`
+}
+type ReportsGenerationsOutputItemsItem struct {
+	Id                string `json:"id"`
+	At                string `json:"at"`
+	ProjectId         string `json:"project_id"`
+	KeyId             string `json:"key_id"`
+	KeyName           string `json:"key_name"`
+	Model             string `json:"model"`
+	Provider          string `json:"provider"`
+	UpstreamModel     string `json:"upstream_model"`
+	PaidBy            string `json:"paid_by"`
+	InputTokens       int    `json:"input_tokens"`
+	CachedInputTokens int    `json:"cached_input_tokens"`
+	OutputTokens      int    `json:"output_tokens"`
+	CostMicros        int    `json:"cost_micros"`
+	TtftMs            int    `json:"ttft_ms"`
+	DurationMs        int    `json:"duration_ms"`
+	Status            int    `json:"status"`
+	Attempts          int    `json:"attempts"`
+	FellBack          bool   `json:"fell_back"`
+}
+type ReportsGenerationsOutput struct {
+	Items      []ReportsGenerationsOutputItemsItem `json:"items"`
+	NextCursor json.RawMessage                     `json:"next_cursor"`
+}
 type ReportsModelApiLastCallOutput struct {
 	Call json.RawMessage `json:"call"`
 }
@@ -5636,6 +5866,22 @@ type ReportsModelApiUsageOutput struct {
 	PeriodStart string                                     `json:"period_start"`
 	PeriodEnd   string                                     `json:"period_end"`
 	Allowances  []ReportsModelApiUsageOutputAllowancesItem `json:"allowances"`
+}
+type ReportsModelUsageInput struct {
+	Days  *int   `json:"days,omitempty"`
+	Maker string `json:"maker"`
+	Model string `json:"model"`
+}
+type ReportsModelUsageOutput struct {
+	Model            string          `json:"model"`
+	Micros           int             `json:"micros"`
+	InputTokens      int             `json:"input_tokens"`
+	OutputTokens     int             `json:"output_tokens"`
+	Requests         int             `json:"requests"`
+	FellBackRequests int             `json:"fell_back_requests"`
+	SavingsMicros    json.RawMessage `json:"savings_micros"`
+	SavingsLabel     string          `json:"savings_label"`
+	Days             int             `json:"days"`
 }
 type ReportsModelsInput = FixesListOpportunitiesInput
 type ReportsModelsOutputDataItem struct {
@@ -6800,7 +7046,6 @@ type TracesGetOutput struct {
 	RouteFrom                  *string         `json:"route_from,omitempty"`
 	RouteTo                    *string         `json:"route_to,omitempty"`
 	SessionId                  *string         `json:"session_id,omitempty"`
-	RecoveryHandle             *string         `json:"recovery_handle,omitempty"`
 }
 type TracesListInput struct {
 	Cursor       *string           `json:"cursor,omitempty"`
@@ -6847,7 +7092,6 @@ type TracesListOutputDataItem struct {
 	RouteFrom                  *string         `json:"route_from,omitempty"`
 	RouteTo                    *string         `json:"route_to,omitempty"`
 	SessionId                  *string         `json:"session_id,omitempty"`
-	RecoveryHandle             *string         `json:"recovery_handle,omitempty"`
 }
 type TracesListOutput struct {
 	Data       []TracesListOutputDataItem `json:"data"`
@@ -7717,6 +7961,9 @@ func (s *ComputersService) RestoreSnapshot(ctx context.Context, input ComputersR
 }
 func (s *ComputersService) Resume(ctx context.Context, input ComputersResumeInput, options CallOptions) (Result[ComputersResumeOutput], error) {
 	return execute[ComputersResumeOutput](ctx, s.client, "computers.resume", input, options)
+}
+func (s *ComputersService) Run(ctx context.Context, input ComputersRunInput, options CallOptions) (Result[ComputersRunOutput], error) {
+	return execute[ComputersRunOutput](ctx, s.client, "computers.run", input, options)
 }
 func (s *ComputersService) Sleep(ctx context.Context, input ComputersSleepInput, options CallOptions) (Result[ComputersSleepOutput], error) {
 	return execute[ComputersSleepOutput](ctx, s.client, "computers.sleep", input, options)
@@ -8606,17 +8853,38 @@ func (s *ReportsService) Compression(ctx context.Context, input ReportsCompressi
 func (s *ReportsService) Costs(ctx context.Context, input ReportsCostsInput, options CallOptions) (Result[ReportsCostsOutput], error) {
 	return execute[ReportsCostsOutput](ctx, s.client, "reports.costs", input, options)
 }
+func (s *ReportsService) Credits(ctx context.Context, input map[string]any, options CallOptions) (Result[ReportsCreditsOutput], error) {
+	return execute[ReportsCreditsOutput](ctx, s.client, "reports.credits", input, options)
+}
+func (s *ReportsService) CreditsQuote(ctx context.Context, input ReportsCreditsQuoteInput, options CallOptions) (Result[ReportsCreditsQuoteOutput], error) {
+	return execute[ReportsCreditsQuoteOutput](ctx, s.client, "reports.credits_quote", input, options)
+}
+func (s *ReportsService) CreditsSpend(ctx context.Context, input ReportsCreditsSpendInput, options CallOptions) (Result[ReportsCreditsSpendOutput], error) {
+	return execute[ReportsCreditsSpendOutput](ctx, s.client, "reports.credits_spend", input, options)
+}
+func (s *ReportsService) CreditsTransactions(ctx context.Context, input ReportsCreditsTransactionsInput, options CallOptions) (Result[ReportsCreditsTransactionsOutput], error) {
+	return execute[ReportsCreditsTransactionsOutput](ctx, s.client, "reports.credits_transactions", input, options)
+}
 func (s *ReportsService) DevAgents(ctx context.Context, input ReportsDevAgentsInput, options CallOptions) (Result[ReportsDevAgentsOutput], error) {
 	return execute[ReportsDevAgentsOutput](ctx, s.client, "reports.dev_agents", input, options)
 }
 func (s *ReportsService) Fleet(ctx context.Context, input ReportsFleetInput, options CallOptions) (Result[ReportsFleetOutput], error) {
 	return execute[ReportsFleetOutput](ctx, s.client, "reports.fleet", input, options)
 }
+func (s *ReportsService) Generation(ctx context.Context, input ReportsGenerationInput, options CallOptions) (Result[ReportsGenerationOutput], error) {
+	return execute[ReportsGenerationOutput](ctx, s.client, "reports.generation", input, options)
+}
+func (s *ReportsService) Generations(ctx context.Context, input ReportsGenerationsInput, options CallOptions) (Result[ReportsGenerationsOutput], error) {
+	return execute[ReportsGenerationsOutput](ctx, s.client, "reports.generations", input, options)
+}
 func (s *ReportsService) ModelApiLastCall(ctx context.Context, input map[string]any, options CallOptions) (Result[ReportsModelApiLastCallOutput], error) {
 	return execute[ReportsModelApiLastCallOutput](ctx, s.client, "reports.model_api_last_call", input, options)
 }
 func (s *ReportsService) ModelApiUsage(ctx context.Context, input ReportsModelApiUsageInput, options CallOptions) (Result[ReportsModelApiUsageOutput], error) {
 	return execute[ReportsModelApiUsageOutput](ctx, s.client, "reports.model_api_usage", input, options)
+}
+func (s *ReportsService) ModelUsage(ctx context.Context, input ReportsModelUsageInput, options CallOptions) (Result[ReportsModelUsageOutput], error) {
+	return execute[ReportsModelUsageOutput](ctx, s.client, "reports.model_usage", input, options)
 }
 func (s *ReportsService) Models(ctx context.Context, input ReportsModelsInput, options CallOptions) (Result[ReportsModelsOutput], error) {
 	return execute[ReportsModelsOutput](ctx, s.client, "reports.models", input, options)
@@ -8922,18 +9190,19 @@ var operations = map[string]operation{
 	"ci.set_mode":                          {scope: "project", version: "1", contract: "c6100196f68933e57aa240cd07e1b6a17eaa3cdb564d20e6535252e9f53dbac9", transactional: false},
 	"ci.start":                             {scope: "project", version: "1", contract: "c70bab039af16a1f381d42b32b5162d5a66800bc0156095368b2b24bc42a9cda", transactional: false},
 	"ci.suites":                            {scope: "project", version: "1", contract: "13d83120d06dea03bcf83ad6846c03875998865a1255b1e737285a5281a3ed97", transactional: false},
-	"computers.create":                     {scope: "project", version: "1", contract: "11dc2b123604c6922fb6042545daa4b1fda6a514534dc8a9cab69aa0a27a333b", transactional: false},
+	"computers.create":                     {scope: "project", version: "1", contract: "f83d81dd9d6905efe8f1156ca52e9272161ef02cbf2246d1c7a9305165fafdb8", transactional: false},
 	"computers.delete":                     {scope: "project", version: "1", contract: "07e60734de2de24f8c7dd792be3182106f684929782df47b010b283d5a78d25a", transactional: false},
-	"computers.delete_snapshot":            {scope: "project", version: "1", contract: "a9265e5f6f4b9595d5cf2fb037562bc16b44f80f9a23133b4dce5bddfd6ba59a", transactional: false},
-	"computers.fork_snapshot":              {scope: "project", version: "1", contract: "d7338b40333c0e1b85a77f87affdfac9f88f6c8a07dd0199331130c3ffcb6403", transactional: false},
-	"computers.get":                        {scope: "project", version: "1", contract: "cac6ebb209e7fdfffc8f0acd2bedcef2a5320a7771193b32ba0367f2311777e2", transactional: false},
-	"computers.get_snapshot":               {scope: "project", version: "1", contract: "378546a879b9b98acbe729464da59e8359ac7c405640f757994b4e0a93bc501a", transactional: false},
-	"computers.list":                       {scope: "project", version: "1", contract: "9e19a7fda36c4bc6c60a34ef426bc49732dffb480d2eefb7dc18b3a62454a8fd", transactional: false},
-	"computers.list_snapshots":             {scope: "project", version: "1", contract: "695e2eb2ce25feaf7925579891b3afe4452bf3a37160238f4edb2a7b0e09a06d", transactional: false},
-	"computers.restore_snapshot":           {scope: "project", version: "1", contract: "61d909530c1eee17743c3a449eb344e9303c1549dd10496b78b886faa5dfde74", transactional: false},
+	"computers.delete_snapshot":            {scope: "project", version: "1", contract: "fc4072be0374de2269387b3a287d8b039e7f96511c5a4b4cdef7c886ae2bc922", transactional: false},
+	"computers.fork_snapshot":              {scope: "project", version: "1", contract: "10b922abcc880b64de03259332a74da1e59b7729eea4dac24ab2a058b5f286a0", transactional: false},
+	"computers.get":                        {scope: "project", version: "1", contract: "703123d8b7de14f4830ee7298294d2e7ba96ac85f2c7e2057ecdf71b3dfa8bba", transactional: false},
+	"computers.get_snapshot":               {scope: "project", version: "1", contract: "c3f9c2c45e867f72c39b782c5420979bec16e2186e02d5cdc334a6d385b69547", transactional: false},
+	"computers.list":                       {scope: "project", version: "1", contract: "a0324ea0097d78807d1912475db49c2670e6615e7fed18aa8aa56d1f9bf5d67e", transactional: false},
+	"computers.list_snapshots":             {scope: "project", version: "1", contract: "ad990137ab15153044bfde8f7d0f4b0c998b0a372a5f892248d9dec2a40fb742", transactional: false},
+	"computers.restore_snapshot":           {scope: "project", version: "1", contract: "5ac8f55115a1734613c61dbe5f51f4ce14b166a87a7dcb16c86f48138a7003f1", transactional: false},
 	"computers.resume":                     {scope: "project", version: "1", contract: "ff010af638e0e46146d8456c94983aeb740e15861e1b5782ca131d896a8f8a90", transactional: false},
+	"computers.run":                        {scope: "project", version: "1", contract: "245944127e97f080780379f676c17fb145e6b57a6818ac40698f3d671c59c318", transactional: false},
 	"computers.sleep":                      {scope: "project", version: "1", contract: "a5169d1ec41c52e37aff07b0746ade5593d7387b2c64dd1da3639a613b96d8d9", transactional: false},
-	"computers.take_snapshot":              {scope: "project", version: "1", contract: "544513a202734f989b6210d795ab0ce6ac6362d67940cbb32e3948edb8e2cbb5", transactional: false},
+	"computers.take_snapshot":              {scope: "project", version: "1", contract: "5ae778e08d69666ed7143acf26242aeff6b53f1892f10aa83e1338391b051728", transactional: false},
 	"consents.set_replay":                  {scope: "project", version: "1", contract: "b772060323ec109780298f1bb2784ec2c95d12c4ed6cf13d4ec6ef1104116e69", transactional: false},
 	"context.data_source_catalog":          {scope: "organization", version: "1", contract: "203b024984d3ca53049a976bdafe546519a0026dc4bf78806d126ca9d02b2fb7", transactional: false},
 	"context.get_org":                      {scope: "organization", version: "1", contract: "6f1518c098e5b10aecb89c9ac692e43bf86c46214cc97ac4e39ad71bbfb3fabc", transactional: false},
@@ -9195,14 +9464,21 @@ var operations = map[string]operation{
 	"quality.review_agreement":             {scope: "project", version: "1", contract: "9ff29c69c7f8ea9c2f907e65a5fe3351badcd28e64bc54f10ddc60078ddb505c", transactional: false},
 	"quality.status":                       {scope: "project", version: "1", contract: "26108fc3589299831524fecb8dad7bfe6eb3732b7a66641ece4dcaf1480e2a01", transactional: false},
 	"reports.agents":                       {scope: "project", version: "1", contract: "279b33432647de4f87ad630b995dfddf6123304eae7ff12f88b41a667f4ec2b3", transactional: false},
-	"reports.billing_usage":                {scope: "organization", version: "1", contract: "f667c0b86a7319b44d4ec04a5d6a60e061d64906a713e8fa458f440bcd89df0b", transactional: false},
+	"reports.billing_usage":                {scope: "organization", version: "1", contract: "01fdf3132cde104b6a53db922d29770f845474316723181361beecc0117344d0", transactional: false},
 	"reports.cache":                        {scope: "project", version: "1", contract: "4ec319a544a98f9d3477fc80b8fffcd3983d76a1d24d1f506a22835fabf9484a", transactional: false},
 	"reports.compression":                  {scope: "project", version: "1", contract: "692f99ad8abf4be2bf2610bb8465e42d06a6544a7162116e9bca4552a8d276a1", transactional: false},
 	"reports.costs":                        {scope: "project", version: "1", contract: "bb1804f7bb5b51b1c21e955e8f7eea82a6d94de3cf8af36260d024db96d5a2ee", transactional: false},
+	"reports.credits":                      {scope: "project", version: "1", contract: "e4ccbf0339cb8357acf4a1645386e075ef246c3814805d8e575e97e677153f33", transactional: false},
+	"reports.credits_quote":                {scope: "project", version: "1", contract: "28c076b8616424691aa9d672077733d56ecb5a9878af9caa5908ba1a7b1f431f", transactional: false},
+	"reports.credits_spend":                {scope: "project", version: "1", contract: "0ae869f373800ff1750a59856ef57f48b514a6fc7acc39626df32b9ea7c7068b", transactional: false},
+	"reports.credits_transactions":         {scope: "project", version: "1", contract: "a875d2488e46fe2ebe474d1997462dd4e6b16f1ba0f6ca0eaab0c0ea550ab16e", transactional: false},
 	"reports.dev_agents":                   {scope: "project", version: "1", contract: "2be328ef3f9d8965204fecfa1836318f2988f4981730e33a9dd054e6bbb12113", transactional: false},
 	"reports.fleet":                        {scope: "project", version: "1", contract: "87a69a3144ec405da1a4a76c4174c7bdd5e718abaedaae64b8033be737ebd4b6", transactional: false},
+	"reports.generation":                   {scope: "project", version: "1", contract: "193ff3cd21ec1bfc50950e45c5ed3bffb116e3c2b94283b7042b5e2290735453", transactional: false},
+	"reports.generations":                  {scope: "project", version: "1", contract: "a2e7a23ab0605c7700766c2304b89aec9e63b8d772f71b0220cf16656e31b65f", transactional: false},
 	"reports.model_api_last_call":          {scope: "project", version: "1", contract: "baa42fa7d169ba94bdb67feefc822a2e2cd2b4066b5dad8c32edf519e6bf3161", transactional: false},
 	"reports.model_api_usage":              {scope: "project", version: "1", contract: "165be8d2b3d481f1aaf8424eb142daf463697b53eac69a5c92bef323a5423d38", transactional: false},
+	"reports.model_usage":                  {scope: "project", version: "1", contract: "2f3ce2889d269e2c49881b87c09c4b7d436e8e2c31504661ce936a88f3e8d4f5", transactional: false},
 	"reports.models":                       {scope: "project", version: "1", contract: "89433be943b77dbfd864914d6ec8e5b2bbd446d685d81a90029734f72ad65e08", transactional: false},
 	"reports.overview":                     {scope: "project", version: "1", contract: "278697007295c3e31b2aa4d2a74481abee0731ccf8a66b3d9c3ec967627c63a0", transactional: false},
 	"reports.routes":                       {scope: "project", version: "1", contract: "0b5860fcc9887b1257ad9de9081054dbd8324b80378b5b4631a24f26943bb992", transactional: false},
@@ -9248,8 +9524,8 @@ var operations = map[string]operation{
 	"tasks.get":                   {scope: "project", version: "1", contract: "1078913b46302b54b966504721f2a2d6b2275caa417fff4ad5b5762ffe59cd0e", transactional: false},
 	"traces.compare":              {scope: "project", version: "1", contract: "bb2b77facdd5d0f488560f6efd2e8151a69cfe285de8d88211fd0d70a81e008c", transactional: false},
 	"traces.filter_fields":        {scope: "project", version: "1", contract: "76e5b6f9c5ca63b187cb25866c64837b2e3735b5a09dc8947887916fd892670a", transactional: false},
-	"traces.get":                  {scope: "project", version: "1", contract: "ffab924cccd4888360cd2883fcfc5cc3efae0abf469f558f5b055a54a72443c0", transactional: false},
-	"traces.list":                 {scope: "project", version: "1", contract: "e597d3879638c3c03cfa1e8ba7d9aff6eded0b881c5f59980ce8261510d8dfa1", transactional: false},
+	"traces.get":                  {scope: "project", version: "1", contract: "0ba639e884e6cde527fbcbe5f60e347b3f7364c10cefe24df07b2e0bda282e4a", transactional: false},
+	"traces.list":                 {scope: "project", version: "1", contract: "b30360e0c321cda97fdde80ea6494075caeaf7d4d901fc9c7e9ca074765911c2", transactional: false},
 	"traces.payload":              {scope: "project", version: "1", contract: "66987a8c77dd21545b108201a1f45b3a83ae77369009397c5889c8c064c5f1be", transactional: false},
 	"traces.scores":               {scope: "project", version: "1", contract: "8bb26c4288ba6efe6245746a16f8aef68ed33f8598c5d7c079ed34a70437524c", transactional: false},
 	"traces.search":               {scope: "project", version: "1", contract: "2381dd12892608efd19b59c954c2e50837c98e8b1d6ff4fb98d66438595cbfd5", transactional: false},

@@ -100,6 +100,7 @@ type CodeAgentVersion struct {
 	CreatedByUserId           *string                 `json:"created_by_user_id,omitempty"`
 	CreatedByServiceAccountId *string                 `json:"created_by_service_account_id,omitempty"`
 	CreatedAt                 string                  `json:"created_at"`
+	PullRequest               *int                    `json:"pull_request,omitempty"`
 }
 type CodeAgentBuild struct {
 	Sha256     string   `json:"sha256"`

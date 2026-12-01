@@ -8,13 +8,14 @@ import { join, relative, resolve } from 'node:path';
 const ROOT = resolve(import.meta.dirname, '..');
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', '.next', '.turbo', 'coverage', '__pycache__', '.pytest_cache']);
 const KEEP_FILES = new Set(['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'pnpm-lock.yaml', 'package-lock.json', 'go.sum']);
-const SKIP_REL = new Set(['scripts/check-public-hygiene.mjs', 'packages/cli/scripts/leaks.mjs', 'contracts/openapi.json']);
+const SKIP_REL = new Set(['scripts/check-public-hygiene.mjs', 'packages/cli/scripts/leaks.mjs']);
 
 const FORBIDDEN = [
   ['private-repo', /\b(Caveman-Cloud|caveman-code-app|agent-sdk-private|caveman-site|caveman-model-research|caveman-v5-staging|caveman-org)\b/],
   ['private-path', /\b(cloud\/(?:control-api|gateway-managed|worker|computers|relay|harness|platform|agent-surface|internal)|deploy\/(?:firecracker|terraform|helm)|vendor\/caveman-ai-|docs\/(?:design|decisions|implementation)\/)\b/],
   ['local-home-path', /\/Users\/(?:julb|julius)\b/],
   ['internal-founder-note', /\((?:the\s+)?founder\b|\bfounder\s+(?:ruling|call|20\d\d)\b/i],
+  ['internal-contract-meta', /"x-caveman-(?:router-source|handler-guard|excluded-runtime-routes)"|(?:\/api\/v1)?\/admin\/|\b(?:platformAdminToken|runtimeTokenAuth|clickhouse-recovery-points)\b/],
   ['competitor-chatter', /\b(Capy|MonoCode|Braintrust|LangSmith|Helicone|Portkey|PromptLayer|Humanloop|Daytona|E2B|Martian|Promptfoo|DeepEval|Ragas|langevals|Runloop|Blaxel|boat\.dev|pingdotgg\/t3code|t3code-ref)\b/i],
 ];
 
@@ -35,7 +36,7 @@ function walk(dir) {
     if (/\.(png|jpg|jpeg|gif|webp|ico|woff2?|ttf|wasm|pdf|zip|gz|tgz|icns|svg|bin|lock)$/i.test(ent.name)) continue;
     let text;
     try {
-      if (statSync(full).size > 1_200_000) continue;
+      if (!rel.startsWith('contracts/') && statSync(full).size > 1_200_000) continue;
       text = readFileSync(full, 'utf8');
     } catch { continue; }
     const lines = text.split('\n');
