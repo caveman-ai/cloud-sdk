@@ -13,6 +13,8 @@ npm install -g @caveman-ai/cloud
 cvm setup
 ```
 
+If MCP reports `cave_operation_version_conflict`, install the CLI version recommended by your console and rerun `cvm setup`. For a console that specifies the release candidate, run `npm install -g @caveman-ai/cloud@rc`.
+
 Setup uses browser sign-in when needed and selects a project. It installs the Caveman Cloud skill and registers the stdio MCP server for the coding agents you select. Supported clients include Claude Code, Codex, Cursor, VS Code, Windsurf, Gemini CLI and OpenCode.
 
 | To | Run |
