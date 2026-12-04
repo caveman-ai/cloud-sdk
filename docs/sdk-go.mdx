@@ -1,27 +1,47 @@
-`github.com/caveman-ai/sdk-go` is a standalone Go module for Caveman Cloud operations, Agents, and Firecracker Sandboxes.
+The Go SDK provides typed Cloud operations, agents and sandboxes. It requires Go 1.24 or later.
 
-## Install
+## Install from source
+
+Clone the public SDK next to your Go project. The standalone module path is the import name; it does not have its own public release yet. From your project directory, with a go.mod already in place:
 
 ```bash
-go get github.com/caveman-ai/sdk-go
+git clone https://github.com/caveman-ai/cloud-sdk.git ../cloud-sdk
+go mod edit -replace=github.com/caveman-ai/sdk-go=../cloud-sdk/go
+go mod edit -require=github.com/caveman-ai/sdk-go@v0.0.0
 ```
 
-## Usage
+## List projects
+
+Set `CAVE_TOKEN` to a token with permission to list projects. Optionally set `CAVE_API_URL` to your instance's control API origin. Save as `main.go` and run `go run .`:
 
 ```go
 package main
 
 import (
     "context"
+    "fmt"
+    "log"
     "os"
+
     caveman "github.com/caveman-ai/sdk-go"
 )
 
 func main() {
-    client := caveman.NewCloud(caveman.CloudConfig{
-        ControlURL: "https://api.caveman.so",
-        Token:      os.Getenv("CAVE_TOKEN"),
+    api := os.Getenv("CAVE_API_URL")
+    if api == "" {
+        api = "https://api.caveman.so"
+    }
+    client, err := caveman.New(caveman.Options{
+        ControlURL: api,
+        AccessToken: os.Getenv("CAVE_TOKEN"),
     })
-    _, _ = client.Projects.List(context.Background(), caveman.ProjectsListInput{})
+    if err != nil {
+        log.Fatal(err)
+    }
+    result, err := client.Projects.List(context.Background(), nil, caveman.CallOptions{})
+    if err != nil {
+        log.Fatal(err)
+    }
+    fmt.Printf("%d projects\n", len(result.Data.Data))
 }
 ```

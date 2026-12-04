@@ -1,9 +1,8 @@
 # Caveman Cloud Go SDK
 
 Typed resources over the same scoped operation contract as Cloud CLI/MCP.
-Source package: `github.com/JuliusBrussee/caveman/sdk/go`, package name
-`cavemancloud`. This Cloud-owned implementation has not been established as a
-published public-module release. Use this checkout's `public` module locally.
+Import `github.com/caveman-ai/sdk-go` as `cavemancloud`. For Go 1.24 or later,
+[install the module from source](../docs/sdk-go.mdx).
 
 ```go
 client, err := cavemancloud.New(cavemancloud.Options{
