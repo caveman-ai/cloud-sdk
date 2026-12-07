@@ -3,10 +3,10 @@
 Every Caveman Cloud operation from the terminal, plus the Cloud MCP server.
 
 ```sh
-npx -y @caveman-ai/cloud@rc setup --project PROJECT_ID   # installs cvm, signs in, connects your coding agents
+npx -y @caveman-ai/cloud setup --project PROJECT_ID   # installs cvm, signs in, connects your coding agents
 ```
 
-`@rc` is the newest release; npm's `latest` tag lags behind it, so install `@rc`. `npm i -g @caveman-ai/cloud@rc` installs cvm by itself. When cvm and the server speak different API versions, the error (and `cvm doctor`) prints the exact install command: the server's release when it reports one, else `@rc`.
+Install `cvm` directly with `npm i -g @caveman-ai/cloud`. If your console specifies a release candidate or MCP reports `cave_operation_version_conflict`, install the exact version printed by the error (or `npm i -g @caveman-ai/cloud@rc`) and rerun `cvm setup`.
 
 ```sh
 cvm login                 # browser sign-in; one sign-in for cvm and caveman
