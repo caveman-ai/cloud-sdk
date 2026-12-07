@@ -14,7 +14,7 @@ import {version} from './agents.mjs';
 
 // What Cloud takes (the server refuses the same with 400 or 413).
 export const LIMITS={files:1000,file:2*1024*1024,agentFile:256*1024,total:8*1024*1024};
-const NAME=/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/,TOOL=/^[A-Za-z][A-Za-z0-9_-]{0,63}$/,SKILL=/^[a-z0-9][a-z0-9-]{0,63}$/;
+const NAME=/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/,TOOL=/^[A-Za-z][A-Za-z0-9_-]{0,63}$/,SKILL=/^[a-z0-9][a-z0-9-]{0,63}$/,SECRET=/^[A-Z][A-Z0-9_]{0,63}$/;
 const ENGINES=['caveman','claude-agent','codex'];
 const EVAL=/^(.+)\.eval\.(json|yaml|yml)$/,CODE=/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py)$/;
 const usage=message=>Object.assign(new CloudError('cave_usage',message,2),{local:true});
@@ -26,13 +26,13 @@ const utf8=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 
 // ---- frontmatter --------------------------------------------------------
 // cvm carries no YAML parser (it has no runtime dependencies), so this reads
-// exactly what the nine keys a build is derived from take: scalars (plain,
+// exactly what the keys a build is derived from take: scalars (plain,
 // 'single' or "double" quoted), flow lists and maps ([a, b], {type: object}),
 // block lists of scalars or of maps, and nested block maps (a custom tool's
 // input_schema, a connector's tools, a drive's mount). A frontmatter that is
 // one JSON object reads too. Every other key is skipped unread; anything else
-// in the nine is refused by its line.
-export const FRONTMATTER_KEYS=['name','description','engine','model','computer','tools','connectors','budgets','drives','output_schema','schedules','channels','subagents'];
+// in those keys is refused by its line.
+export const FRONTMATTER_KEYS=['name','description','engine','model','computer','tools','sensors','connectors','budgets','drives','output_schema','schedules','channels','subagents','secrets'];
 const isItem=text=>text==='-'||text.startsWith('- ');
 
 // Cut a comment: # at the start or after a space, outside a quoted scalar. A
@@ -269,11 +269,19 @@ export function agentFields(text,file='AGENT.md'){
     if(typeof entry.description!=='string'||!entry.description.length||entry.description.length>4000)throw fail(at('description'),`the custom tool ${entry.name} needs a description of 1 to 4,000 characters.`);
     if(!entry.input_schema||typeof entry.input_schema!=='object'||Array.isArray(entry.input_schema))throw fail(at('input_schema'),`the custom tool ${entry.name} needs an input_schema: a JSON Schema object.`);
     tool={name:entry.name,kind:'caller',description:entry.description,input_schema:entry.input_schema};
+    if(entry.approve!==undefined){
+     if(typeof entry.approve!=='boolean'&&entry.approve!=='after_untrusted')throw fail(at('approve'),`the custom tool ${entry.name}'s approve must be true, false or after_untrusted.`);
+     tool.approve=entry.approve;
+    }
+    if(entry.gate!==undefined){
+     tool.gate=toolGateOf(entry.gate,entry.name,at('gate'),line,fail);
+    }
    }else throw fail(no,'a tool is a built-in tool\'s name or {type: custom, name, description, input_schema}.');
    if(seen.has(tool.name))throw fail(no,`the tool ${tool.name} is listed twice.`);
    seen.add(tool.name);out.tools.push(tool);
   }
  }
+ if(front.sensors!==undefined)out.sensors=sensorsOf(front,fail);
  // Only when written: a frontmatter without them derives what it always did.
  if(front.connectors!==undefined)out.connectors=connectorsOf(front,fail);
  if(front.budgets!==undefined)out.budgets=budgetsOf(front,fail);
@@ -291,8 +299,111 @@ export function agentFields(text,file='AGENT.md'){
   out.channels=front.channels;
  }
  if(front.subagents!==undefined){
-  if(!Array.isArray(front.subagents))throw fail(line(undefined,'subagents'),'subagents must be a list of {name, deployment} delegations.');
-  out.subagents=front.subagents;
+  const at=line(undefined,'subagents');
+  if(!Array.isArray(front.subagents))throw fail(at,'subagents must be a list of subagent names or {name, deployment} delegations.');
+  const seen=new Set();
+  out.subagents=[];
+  for(const [n,entry] of front.subagents.entries()){
+   const no=line(front.subagents,n,at);
+   if(typeof entry==='string'){
+    if(!NAME.test(entry))throw fail(no,`subagent ${quote(entry)} must be 1 to 100 letters, digits, ".", "_" or "-", starting with a letter or digit.`);
+    if(seen.has(entry))throw fail(no,`the subagent ${entry} is listed twice.`);
+    seen.add(entry);
+    out.subagents.push(entry);
+   }else if(isMap(entry)){
+    const keyLine=k=>line(entry,k,no);
+    if(Object.getPrototypeOf(entry)!==Object.prototype)throw fail(no,'uses the key __proto__, which cvm does not read.');
+    if(typeof entry.name!=='string'||!NAME.test(entry.name))throw fail(keyLine('name'),'a subagent\'s name must be 1 to 100 letters, digits, ".", "_" or "-", starting with a letter or digit.');
+    if(seen.has(entry.name))throw fail(no,`the subagent ${entry.name} is listed twice.`);
+    const hasPath=entry.path!==undefined,hasDep=entry.deployment!==undefined;
+    if(hasPath===hasDep)throw fail(no,`subagent ${entry.name} must set exactly one of path or deployment.`);
+    if(hasPath&&typeof entry.path!=='string')throw fail(keyLine('path'),`subagent ${entry.name}'s path must be text.`);
+    if(hasDep&&typeof entry.deployment!=='string')throw fail(keyLine('deployment'),`subagent ${entry.name}'s deployment must be a deployment name.`);
+    if(entry.output_schema!==undefined&&!isMap(entry.output_schema))throw fail(keyLine('output_schema'),`subagent ${entry.name}'s output_schema must be a JSON Schema object.`);
+    for(const k of Object.keys(entry))if(!['name','path','deployment','output_schema'].includes(k))throw fail(keyLine(k),`subagent ${entry.name} takes name, path, deployment and output_schema; ${k} is not one of them.`);
+    seen.add(entry.name);
+    out.subagents.push({...entry});
+   }else throw fail(no,'a subagent is a folder subagent name or {name, deployment}.');
+  }
+ }
+ // The secrets the agent's commands read, by name: the organization stores the values (cvm secrets).
+ if(front.secrets!==undefined){
+  const at=line(undefined,'secrets');
+  if(!Array.isArray(front.secrets))throw fail(at,'secrets must be a list of names, such as [STRIPE_API_KEY, SLACK_BOT_TOKEN].');
+  if(front.secrets.length>64)throw fail(at,`secrets names ${front.secrets.length} secrets; a build names at most 64.`);
+  const seen=new Set();
+  for(const [n,entry] of front.secrets.entries()){
+   const no=line(front.secrets,n,at);
+   if(typeof entry!=='string'||!SECRET.test(entry))throw fail(no,`the secret ${JSON.stringify(entry)} must be 1 to 64 capital letters, digits or "_", starting with a letter: the environment variable each command gets.`);
+   if(seen.has(entry))throw fail(no,`the secret ${entry} is listed twice.`);
+   seen.add(entry);
+  }
+  out.secrets=[...seen];
+ }
+ return out;
+}
+
+// ---- tool gates and sensors ---------------------------------------------------
+const GATE_RISKS=['low','medium','high','critical'],GATE_KEYS=['action','risk','summary'];
+const SENSOR_KINDS=['http_poll','webhook','rss','github','slack','linear','gmail','drive','room'];
+const SENSOR_KEYS=['id','name','kind','url','interval','filter','match'];
+function toolGateOf(value,toolName,no,line,fail){
+ if(!isMap(value))throw fail(no,`the tool ${toolName}'s gate must be a map, such as {action: "stripe.refund", risk: "high"}.`);
+ if(Object.getPrototypeOf(value)!==Object.prototype)throw fail(no,'uses the key __proto__, which cvm does not read.');
+ const at=k=>line?line(value,k,no):no,gate={};
+ for(const k of Object.keys(value)){
+  if(!GATE_KEYS.includes(k))throw fail(at(k),`the tool ${toolName}'s gate takes action, risk and summary; ${k} is not one of them.`);
+  const v=value[k];
+  if(k==='action'){
+   if(typeof v!=='string'||!v.length||v.length>160)throw fail(at(k),`the tool ${toolName}'s gate.action must be 1 to 160 characters.`);
+   gate.action=v;
+  }else if(k==='risk'){
+   if(typeof v!=='string'||!GATE_RISKS.includes(v))throw fail(at(k),`the tool ${toolName}'s gate.risk must be low, medium, high or critical.`);
+   gate.risk=v;
+  }else if(k==='summary'){
+   if(typeof v!=='string'||!v.length||v.length>1000)throw fail(at(k),`the tool ${toolName}'s gate.summary must be 1 to 1,000 characters.`);
+   gate.summary=v;
+  }
+ }
+ return gate;
+}
+function sensorsOf(front,fail){
+ const line=front.lineOf,at=line(undefined,'sensors'),given=front.sensors;
+ if(!Array.isArray(given))throw fail(at,'sensors must be a list of sensor specs, such as [{name: "pr-opened", kind: "github"}].');
+ if(given.length>64)throw fail(at,`sensors declares ${given.length} sensors; a build declares at most 64.`);
+ const seen=new Set(),out=[];
+ for(const [i,entry] of given.entries()){
+  const no=line(given,i,at);
+  if(!isMap(entry))throw fail(no,'each sensor must be a map with at least name and kind.');
+  if(Object.getPrototypeOf(entry)!==Object.prototype)throw fail(no,'uses the key __proto__, which cvm does not read.');
+  const where=k=>line(entry,k,no);
+  for(const k of Object.keys(entry))if(!SENSOR_KEYS.includes(k))throw fail(where(k),`a sensor takes id, name, kind, url, interval, filter and match; ${k} is not one of them.`);
+  if(typeof entry.name!=='string'||!NAME.test(entry.name))throw fail(where('name'),'a sensor\'s name must be 1 to 100 letters, digits, ".", "_" or "-", starting with a letter or digit.');
+  if(seen.has(entry.name))throw fail(where('name'),`the sensor ${entry.name} is listed twice.`);
+  if(typeof entry.kind!=='string'||!SENSOR_KINDS.includes(entry.kind))throw fail(where('kind'),`sensor ${entry.name}'s kind must be one of ${SENSOR_KINDS.join(', ')}.`);
+  const spec={name:entry.name,kind:entry.kind};
+  if(entry.id!==undefined){
+   if(typeof entry.id!=='string'||!entry.id.length||entry.id.length>128)throw fail(where('id'),`sensor ${entry.name}'s id must be 1 to 128 characters.`);
+   spec.id=entry.id;
+  }
+  if(entry.url!==undefined){
+   if(typeof entry.url!=='string'||!entry.url.length||entry.url.length>2048)throw fail(where('url'),`sensor ${entry.name}'s url must be 1 to 2,048 characters.`);
+   spec.url=entry.url;
+  }
+  if(entry.interval!==undefined){
+   if(typeof entry.interval!=='string'||!entry.interval.length||entry.interval.length>64)throw fail(where('interval'),`sensor ${entry.name}'s interval must be 1 to 64 characters.`);
+   spec.interval=entry.interval;
+  }
+  if(entry.filter!==undefined){
+   if(typeof entry.filter!=='string'||!entry.filter.length||entry.filter.length>2000)throw fail(where('filter'),`sensor ${entry.name}'s filter must be 1 to 2,000 characters.`);
+   spec.filter=entry.filter;
+  }
+  if(entry.match!==undefined){
+   if(!isMap(entry.match))throw fail(where('match'),`sensor ${entry.name}'s match must be an object.`);
+   spec.match=entry.match;
+  }
+  seen.add(entry.name);
+  out.push(spec);
  }
  return out;
 }
@@ -576,14 +687,31 @@ export function build(source){
      if(isMap(meta.input_schema))spec.input_schema=meta.input_schema;
      if(['read','write','idempotent','external'].includes(meta.effect))spec.effect=meta.effect;
      if(typeof meta.approve==='boolean'||meta.approve==='after_untrusted')spec.approve=meta.approve;
-    }catch(err){throw usage(`${path}: invalid @caveman-tool JSON header: ${err.message}`);}
+     if(meta.gate!==undefined)spec.gate=toolGateOf(meta.gate,toolName,0,undefined,(_,why)=>usage(`${path}: ${why}`));
+    }catch(err){if(err instanceof CloudError)throw err;throw usage(`${path}: invalid @caveman-tool JSON header: ${err.message}`);}
     break;
    }
   }
   return spec;
  });
  const allTools=[...fields.tools,...codeTools];
- const allSubagents=[...subagents,...(fields.subagents??[])];
+ const subagentByName=new Map(subagents.map(sa=>[sa.name,{...sa}]));
+ for(const entry of fields.subagents??[]){
+  if(typeof entry==='string'){
+   if(!subagentByName.has(entry))throw usage(`AGENT.md: subagent ${JSON.stringify(entry)} is listed in frontmatter without agents/${entry}/AGENT.md or a deployment delegation.`);
+   continue;
+  }
+  const existing=subagentByName.get(entry.name);
+  if(existing){
+   if(entry.deployment)throw usage(`AGENT.md: subagent ${entry.name} is declared both as agents/${entry.name}/AGENT.md and as a deployment delegation.`);
+   if(entry.path&&entry.path!==existing.path)throw usage(`AGENT.md: subagent ${entry.name}'s path ${entry.path} does not match ${existing.path}.`);
+   if(entry.output_schema)existing.output_schema=entry.output_schema;
+   continue;
+  }
+  if(entry.path)throw usage(`AGENT.md: subagent ${entry.name} references path ${entry.path}, which is not a folder subagent (agents/${entry.name}/AGENT.md).`);
+  subagentByName.set(entry.name,entry);
+ }
+ const allSubagents=[...subagentByName.values()];
  let tier=fields.computer==='none'?'none':fields.computer==='code'?'code':'linux';
  if(tier==='none'&&codeTools.length)tier=codeTools.some(t=>t.runtime==='python')?'linux':'code';
  const manifest={
@@ -593,9 +721,11 @@ export function build(source){
   ...(fields.model?{model:fields.model}:{}),
   sandbox:{tier},
   ...(allTools.length?{tools:allTools}:{}),
+  ...(fields.sensors?.length?{sensors:fields.sensors}:{}),
   ...(skills.length?{skills}:{}),
   ...(allSubagents.length?{subagents:allSubagents}:{}),
   ...(evals.length?{evals}:{}),
+  ...(fields.secrets?.length?{secrets:fields.secrets}:{}),
   ...(fields.connectors?{connectors:fields.connectors}:{}),
   ...(fields.budgets?{budgets:fields.budgets}:{}),
   ...(fields.drives?{drives:fields.drives}:{}),

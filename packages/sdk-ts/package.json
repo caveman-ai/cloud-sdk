@@ -27,6 +27,14 @@
       "types": "./dist/sandboxes.d.ts",
       "default": "./dist/sandboxes.js"
     },
+    "./easy": {
+      "types": "./dist/easy.d.ts",
+      "default": "./dist/easy.js"
+    },
+    "./compat/computesdk": {
+      "types": "./dist/compat/computesdk.d.ts",
+      "default": "./dist/compat/computesdk.js"
+    },
     "./rooms": {
       "types": "./dist/rooms.d.ts",
       "default": "./dist/rooms.js"

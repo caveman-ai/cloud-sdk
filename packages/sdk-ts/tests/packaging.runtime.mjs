@@ -31,6 +31,14 @@ test("package publishes only built runtime, types, license, and README", () => {
       types: "./dist/sandboxes.d.ts",
       default: "./dist/sandboxes.js",
     },
+    "./easy": {
+      types: "./dist/easy.d.ts",
+      default: "./dist/easy.js",
+    },
+    "./compat/computesdk": {
+      types: "./dist/compat/computesdk.d.ts",
+      default: "./dist/compat/computesdk.js",
+    },
     "./rooms": {
       types: "./dist/rooms.d.ts",
       default: "./dist/rooms.js",
@@ -76,6 +84,8 @@ test("every entry point loads from CommonJS require() as well as import", async 
   assert.equal(typeof require("@caveman-ai/sdk/cloud").Cloud, "function");
   assert.equal(typeof require("@caveman-ai/sdk/agents").Agents, "function");
   assert.equal(typeof require("@caveman-ai/sdk/sandboxes").Sandboxes, "function");
+  assert.equal(typeof require("@caveman-ai/sdk/easy").Sandbox, "function");
+  assert.equal(typeof require("@caveman-ai/sdk/compat/computesdk"), "object");
   assert.equal(typeof require("@caveman-ai/sdk/rooms").Rooms, "function");
   assert.equal(typeof require("@caveman-ai/sdk/apps").Apps, "function");
   assert.equal(typeof require("@caveman-ai/sdk/listeners").Listeners, "function");

@@ -12,7 +12,7 @@ import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {setTimeout as pause} from 'node:timers/promises';
-import {version,skillDirs,marker,installSkill} from './agents.mjs';
+import {version,skillRoots,skills,marker,installSkill,noSkills} from './agents.mjs';
 
 // A reader that stops early (cvm tools list | head) closes the pipe: end
 // quietly, as Unix tools do, instead of an unhandled EPIPE stack trace.
@@ -27,6 +27,7 @@ const legacyConfigPath=join(homedir(),'.caveman-cloud','config.json');
 function configPath(){const path=join(cavemanHome,'cloud.json');return existsSync(path)||!existsSync(legacyConfigPath)?path:legacyConfigPath;}
 const keychain=['-s','caveman','-a','token'];
 const origin=url=>(url??'').replace(/\/+$/,'');
+const canonicalOrigin=url=>{try{return new URL(origin(url)).origin;}catch{return origin(url);}};
 
 function readConfig(){try{return JSON.parse(readFileSync(configPath(),'utf8'));}catch{return {};}}
 function writePrivate(path,text){
@@ -53,7 +54,14 @@ function defaultKeychain(){
 }
 function store(credentials){
  const secret=JSON.stringify(credentials);
- if(process.platform==='darwin'&&!process.env.CAVE_NO_KEYCHAIN&&defaultKeychain()){try{execFileSync('security',['add-generic-password','-U',...keychain,'-w',secret],{stdio:'ignore'});return 'keychain';}catch{}}
+ if(process.platform==='darwin'&&!process.env.CAVE_NO_KEYCHAIN&&defaultKeychain()){
+  try{
+   // Pass hex-encoded secret over stdin to `security -i` so tokens never appear in process argv (`ps`).
+   const hex=Buffer.from(secret,'utf8').toString('hex');
+   execFileSync('security',['-i'],{input:`add-generic-password -U -s caveman -a token -X ${hex}\n`,stdio:['pipe','ignore','ignore']});
+   return 'keychain';
+  }catch{}
+ }
  writePrivate(credentialsPath,secret);return 'file';
 }
 // Refresh tokens rotate: the new pair goes back where caveman reads it, or the
@@ -80,15 +88,22 @@ async function refresh(meta,credentials,baseURL){
 async function context(){
  // The environment wins over the saved login, and a flag over both (--project,
  // read by the client). logout leaves baseURL empty.
- const meta=readConfig(),baseURL=process.env.CAVE_API_URL||meta.baseURL||'https://api.caveman.so';
+ const meta=readConfig();
+ const {readCachedPersonalKeyRecord}=await import('./platform2027.mjs');
+ const personal=readCachedPersonalKeyRecord();
+ const baseURL=process.env.CAVE_API_URL||meta.baseURL||(process.env.CAVE_TOKEN?'https://api.caveman.so':personal?.origin||'https://api.caveman.so');
  const projectId=process.env.CAVE_PROJECT_ID||meta.projectId;
  if(process.env.CAVE_TOKEN)return {baseURL,token:process.env.CAVE_TOKEN,projectId};
+ const personalMatches=personal&&personal.origin===canonicalOrigin(baseURL)?personal:null;
  // The saved credential was issued by the saved address and is sent nowhere
- // else: another CAVE_API_URL needs its own CAVE_TOKEN.
- if(meta.baseURL&&origin(baseURL)!==origin(meta.baseURL))return {baseURL,token:undefined,projectId};
+ // else: another CAVE_API_URL needs its own CAVE_TOKEN (or matching code-key).
+ if(meta.baseURL&&canonicalOrigin(baseURL)!==canonicalOrigin(meta.baseURL)){
+  return {baseURL,token:personalMatches?.key,projectId:projectId??personalMatches?.project_id};
+ }
  let credentials=decode(storedSecret(meta));
  if(!meta.logoutPendingLocalCleanup&&credentials.refresh_token&&expiresSoon(credentials.access_token))credentials=await refresh(meta,credentials,baseURL);
- return {baseURL,token:credentials.access_token,projectId:projectId??credentials.project_id};
+ if(credentials.access_token)return {baseURL,token:credentials.access_token,projectId:projectId??credentials.project_id};
+ return {baseURL,token:personalMatches?.key,projectId:projectId??personalMatches?.project_id};
 }
 const post=(url,body,headers={})=>fetch(url,{method:'POST',redirect:'error',headers:{'content-type':'application/json','x-cave-client':'cli',...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
 function openBrowser(url){
@@ -100,7 +115,9 @@ function openBrowser(url){
 // stderr (the setup screen).
 async function login(args=[],{onCode}={}){
  const {CloudError}=await client();
- let values;try{({values}=parseArgs({args,strict:true,options:{instance:{type:'string'},'no-browser':{type:'boolean'}}}));}catch{throw new CloudError('cave_usage','Use cvm login [--instance URL] [--no-browser].',2);}
+ const usage=new CloudError('cave_usage','Use cvm login [--instance URL] [--no-browser] [--format json|table].',2);
+ let values;try{({values}=parseArgs({args,strict:true,options:{instance:{type:'string'},'no-browser':{type:'boolean'},format:{type:'string'}}}));}catch{throw usage;}
+ if(values.format&&!['json','table'].includes(values.format))throw usage;
  const baseURL=origin(values.instance||process.env.CAVE_API_URL||readConfig().baseURL||'https://api.caveman.so');
  let url;try{url=new URL(baseURL);}catch{}
  if(!url||url.username||url.password||url.pathname!=='/'||url.search||url.hash||url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))throw new CloudError('cave_endpoint_invalid','Sign in over HTTPS (plain HTTP only on localhost), to an origin with no path, credentials, query or fragment.',2);
@@ -139,14 +156,18 @@ async function login(args=[],{onCode}={}){
     await pause(200*2**attempt);
    }
   }
-  return {baseURL,projectId:credentials.project_id??null};
+  return {baseURL,projectId:credentials.project_id??null,format:values.format??(process.stdout.isTTY?'table':'json')};
  }
  throw expired;
 }
+// After a sign-in, a machine whose coding agents read no Caveman skill is
+// told how to give them one.
+const SETUP_HINT='Run cvm setup to give Claude Code, Codex, Cursor and Caveman Code the Caveman skills.';
 async function loginCommand(args){
- const {baseURL,projectId}=await login(args);
- if(process.stdout.isTTY)process.stdout.write(`Signed in to ${baseURL}.\n`);
- else{process.stderr.write(`Signed in to ${baseURL}.\n`);process.stdout.write(JSON.stringify({signed_in:true,api:baseURL,project_id:projectId})+'\n');}
+ const {baseURL,projectId,format}=await login(args);
+ const next=noSkills()?SETUP_HINT:undefined;
+ if(format==='table')process.stdout.write(`Signed in to ${baseURL}.\n${next?next+'\n':''}`);
+ else{process.stderr.write(`Signed in to ${baseURL}.\n`);process.stdout.write(JSON.stringify({signed_in:true,api:baseURL,project_id:projectId,...next?{next}:{}})+'\n');}
  return 0;
 }
 // `caveman logout`'s steps: revoke the device's gateway key and the session,
@@ -154,12 +175,30 @@ async function loginCommand(args){
 async function logout(){
  const meta=readConfig(),baseURL=origin(meta.baseURL);
  let credentials=decode(storedSecret(meta));
+ const {readCachedPersonalKeyRecord,deleteCachedPersonalKey}=await import('./platform2027.mjs');
+ const personalRecord=readCachedPersonalKeyRecord();
  if(credentials.access_token&&baseURL&&!meta.logoutPendingLocalCleanup){
   const {CloudError}=await client();
   if(credentials.refresh_token&&expiresSoon(credentials.access_token))credentials=await refresh(meta,credentials,baseURL);
   const kept=new CloudError('cave_logout_failed','Could not revoke this sign-in on the server; you are still signed in. Run cvm logout again.',1);
   const revoke=(path,body,headers)=>post(baseURL+path,body,{authorization:`Bearer ${credentials.access_token}`,...headers}).catch(()=>{throw kept;});
   const project=meta.projectId??credentials.project_id;
+  // Revoke the cached ~/.caveman/code-key when this address issued it. The
+  // service-account DELETE also ends computer tickets bound to the key. The
+  // local copy goes either way below; a key the server did not confirm gone is
+  // named so it can be revoked in the console.
+  if(personalRecord&&personalRecord.origin===canonicalOrigin(baseURL)&&personalRecord.key_id){
+   const keyProject=personalRecord.project_id??project;
+   const answer=personalRecord.service_account_id
+    ?await fetch(`${baseURL}/api/v1/code/service-accounts/${encodeURIComponent(personalRecord.service_account_id)}/keys/${encodeURIComponent(personalRecord.key_id)}`,{
+     method:'DELETE',
+     redirect:'error',
+     headers:{authorization:`Bearer ${credentials.access_token}`,'x-cave-csrf':'cli','x-cave-client':'cli'},
+     signal:AbortSignal.timeout(10000),
+    }).catch(()=>null)
+    :keyProject?await post(`${baseURL}/api/v1/projects/${encodeURIComponent(keyProject)}/keys/${encodeURIComponent(personalRecord.key_id)}/revoke`,{},{authorization:`Bearer ${credentials.access_token}`,'x-cave-csrf':'cli'}).catch(()=>null):null;
+   if(!answer||!(answer.ok||answer.status===404))process.stderr.write(`Could not revoke the sandbox key ${personalRecord.key_id} on the server; it is removed from this computer. Revoke it in the console.\n`);
+  }
   // The gateway key is gone only when the server says so (404 cave_key_not_found):
   // after any other answer this is the last copy of a live key, so it stays.
   if(project&&credentials.gateway_key_id){
@@ -176,6 +215,7 @@ async function logout(){
   try{execFileSync('security',['delete-generic-password',...keychain],{stdio:'ignore'});}catch(error){if(error.status!==44)throw new Error('Could not remove the credential from the macOS Keychain.');} // 44: no such item
  }
  if(meta.tokenStore!=='keychain')rmSync(credentialsPath,{force:true});
+ deleteCachedPersonalKey();
  const {token,tokenStore,projectId,organizationId,gatewayUrl,logoutPendingLocalCleanup,...rest}=meta;
  writePrivate(configPath(),JSON.stringify({...rest,baseURL:''},null,2)+'\n');
  process.stdout.write(process.stdout.isTTY?'Signed out.\n':JSON.stringify({logged_out:true})+'\n');
@@ -240,27 +280,34 @@ async function humanCode(args){
 
 // What cvm answers before the client, for `cvm --help` and `cvm <family>`.
 const commands=[
- {id:'setup',usage:'cvm setup [--project UUID] [--agent claude,codex,...] [--yes] [--no-launch] [--remove]',summary:'Connect your coding agents: sign-in, project, skill and MCP server.'},
- {id:'login',usage:'cvm login [--instance URL] [--no-browser]',summary:'Sign in with the browser.'},
+ {id:'setup',usage:'cvm setup [--project UUID] [--agent claude,codex,cursor,caveman-code,...] [--yes] [--no-launch] [--remove]',summary:'Connect your coding agents (Claude Code, Codex, Cursor, Caveman Code and more): sign-in, project, Caveman skills and MCP server.'},
+ {id:'signup',usage:'cvm signup [--email you@company.com] [--agent NAME] --accept-terms [--instance URL]',summary:'Headless agent signup without a browser: creates an org, saves a scoped code:run key, and sends a 6-digit human OTP.'},
+ {id:'verify',usage:'cvm verify SIX_DIGIT_OTP [--instance URL]',summary:'Complete 6-digit human OTP verification after `cvm signup`.'},
+ {id:'run-box',usage:'cvm run-box [--sandbox ID] [--size 1cpu-2gb] [--network none|internet] [--keep-alive] -- CMD',summary:'Boot a zero-credential Firecracker sandbox, run one command, and return exit_code/stdout/stderr in a single call.'},
+ {id:'login',usage:'cvm login [--instance URL] [--no-browser] [--format json|table]',summary:'Sign in with the browser.'},
  {id:'logout',usage:'cvm logout',summary:'Sign out and revoke this device.'},
  {id:'mcp',usage:'cvm mcp',summary:'Serve the Cloud MCP server over stdio.'},
  {id:'human.code',usage:'cvm human code computers|runtimes|workspace ID|archive ID --yes',summary:'Human Code lifecycle using your normal saved sign-in; no agent access.'},
  {id:'evals.init',usage:'cvm evals init [PATH]',summary:'Write a starter eval file (example.eval.json).'},
  {id:'evals.ci',usage:'cvm evals ci FILE... | cvm evals ci [--suite NAME] -- TEST_COMMAND',summary:'Gate a pull request on eval files or a CI test run.'},
  {id:'evals.watch',usage:'cvm evals watch RUN_ID',summary:'Follow one run until it settles.'},
- {id:'agent.init',usage:'cvm agent init TEMPLATE [DIR]',summary:'Write an agent folder from a template (ask, support-slack, pr-reviewer, researcher-drive, ts-tools) and print the commands that deploy it. No network.'},
+ {id:'agent.init',usage:'cvm agent init TEMPLATE [DIR]',summary:'Write an agent folder from a template (hello, ask, support-slack, pr-reviewer, researcher-drive, ts-tools) and print the commands that deploy it. No network.'},
  {id:'agent.build',usage:'cvm agent build [PATH] [--out DIR]',summary:'Build an agent folder or file into the agent build output: its files, size and digest. No network.'},
  {id:'agent.dev',usage:'cvm agent dev [PATH] [--port 4317] [--trigger TEXT]',summary:'Run a local dev server with hot rebuild, local .caveman/drives/ mounts, and chat/manifest UI.'},
  {id:'deploy',usage:'cvm deploy [PATH] [--name NAME] [--repo OWNER/NAME] [--base-branch BRANCH] [--model MODEL] [--budget USD] [--dry-run]',summary:'Build the agent, store it when it changed, and make it the live revision of its deployment.'},
  {id:'run',usage:'cvm run DEPLOYMENT TASK... [--subject NAME=VALUE]... [--no-follow] [--timeout SECONDS] | cvm run --session ID',summary:'Start a session through a deployment and print its messages until it stops.'},
  {id:'deployments',usage:'cvm deployments [list | get NAME | revisions NAME | rollback NAME REVISION | pause NAME | resume NAME | archive NAME --yes | schedules NAME | channels NAME | sources | connect-repo OWNER/REPO --path DIR --name NAME]',summary:'List deployments; read, roll back, pause, resume, archive, inspect schedules/channels, or connect a Git repository.'},
- {id:'sessions',usage:'cvm sessions <waits ID | fork ID [--at SEQ] [--model M] [--message TEXT] | to-eval ID [--out FILE] | migrate ID [--revision N]>',summary:'Inspect durable waits, time-travel fork a session, export a deterministic replay eval case, or migrate a parked session revision.'},
- {id:'connect.add',usage:'cvm connect add TEMPLATE|URL [--name NAME] [--no-browser] [--yes]',summary:'Add a connector and sign it in for the whole team in the browser, then accept its tools.'},
+ {id:'sessions',usage:'cvm sessions <list | get ID | send ID MESSAGE | cancel ID | watch ID | waits ID | fork ID [--at SEQ] [--model M] [--message TEXT] | to-eval ID [--out FILE] | migrate ID [--revision N]>',summary:'List, inspect, message, cancel or watch sessions; inspect durable waits, time-travel fork, export a deterministic replay eval case, or migrate a parked session revision.'},
+ {id:'secrets.list',usage:'cvm secrets list [--json]',summary:'The organization\'s secrets: names, environments, agents, last used. Never a value.'},
+ {id:'secrets.set',usage:'cvm secrets set NAME [--env production,development] [--agent NAME]... [--description TEXT] [--value-file PATH]',summary:'Store a secret\'s value from stdin or a file, never the command line.'},
+ {id:'secrets.scope',usage:'cvm secrets scope ID|NAME [--env production,preview,development] [--agent NAME]... [--all-agents] [--description TEXT]',summary:'Change the environments and agents a secret serves; the value stays.'},
+ {id:'secrets.delete',usage:'cvm secrets delete ID|NAME --yes',summary:'Delete a secret for good.'},
+ {id:'connect.add',usage:'cvm connect add TEMPLATE|URL [--name NAME] [--token-file PATH | --token-stdin] [--header HEADER] [--scheme SCHEME] [--no-auth] [--no-browser] [--yes]',summary:'Add a connector and connect it via OAuth, API key (--token-file/--token-stdin), or public access (--no-auth), then accept its tools.'},
  {id:'connect.ls',usage:'cvm connect ls',summary:'The connectors: state, sign-in, tools, who uses them and what waits.'},
  {id:'connect.test',usage:'cvm connect test NAME',summary:'Ask the server for its tools once with the shared sign-in.'},
  {id:'connect.diff',usage:'cvm connect diff NAME',summary:'What the server changed since the accepted list of tools.'},
  {id:'connect.accept',usage:'cvm connect accept NAME [--version N] [--effect TOOL=read|write|external ...] [--yes]',summary:'Accept the list of tools deploys build from.'},
- {id:'connect.rotate',usage:'cvm connect rotate NAME [--no-browser]',summary:'Sign the connector in again; the old sign-in works until then.'},
+ {id:'connect.rotate',usage:'cvm connect rotate NAME [--token-file PATH | --token-stdin] [--header HEADER] [--scheme SCHEME] [--no-auth] [--no-browser]',summary:'Reconnect the connector in the browser, or replace its credential with --token-file/--token-stdin or --no-auth.'},
  {id:'connect.pause',usage:'cvm connect pause NAME [--reason TEXT]',summary:'Stop every call to the connector until it is resumed.'},
  {id:'connect.resume',usage:'cvm connect resume NAME',summary:'Let calls to a paused connector through again.'},
  {id:'connect.allow-writes',usage:'cvm connect allow-writes NAME [--in production[,preview,development]] [--none]',summary:'Say where agents may write with the connector\'s sign-in.'},
@@ -297,7 +344,9 @@ const commands=[
  {id:'drive.reject',usage:'cvm drive reject DRIVE CHANGESET --yes',summary:'Drop a held changeset.'},
  {id:'drive.undo',usage:'cvm drive undo DRIVE --session ID',summary:'Take back what one session wrote to a drive.'},
  {id:'drive.mount',usage:'cvm drive mount DRIVE[/PATH] [MOUNTPOINT] [--read-write] [--include-protected] [--webdav-only] [--volume-name NAME]',summary:'Mount a drive locally on macOS, Windows, or Linux over a hardened loopback WebDAV bridge (zero kexts, read-only and protected-path-hidden by default).'},
- {id:'sandbox.create',usage:'cvm sandbox create [--name NAME] [--size 4cpu-16gb] [--sleep-after 10m|2h|0] [--lifetime 1h] [--network none|internet] [--no-wait]',summary:'Make a sandbox and wait until it runs. It goes to sleep after 10 minutes unused unless --sleep-after says otherwise (0: never); --lifetime deletes it that long after it was made, whatever it is doing (1m to 30d); --network none gives it no network.'},
+ {id:'sandbox.init',usage:'cvm sandbox init [DIR] [--env FILE]... [--target auto|cloud|mac] [--write]',summary:'Zero-port auto-setup: detects your repo stack, Apple/macOS vs Linux target, pre-warmed BuildSpec, and zero-secret-in-VM .env broker bindings. Writes .caveman/sandbox.toml with --write (never writes secrets).'},
+ {id:'sandbox.up',usage:'cvm sandbox up [DIR] [--env FILE]... [--desktop] [--browser] [--target auto|cloud|mac] [--size SIZE] [--image REF] [--network none|internet|allowlist] [--no-sync] [--no-wait]',summary:'One-command launch: auto-detects this repo + .env.local, creates a Cloud or Mac sandbox, binds brokered credentials onto the host egress proxy (0 secrets in VM), and syncs workspace files into /workspace.'},
+ {id:'sandbox.create',usage:'cvm sandbox create [--name NAME] [--size 4cpu-16gb] [--package standard|browser|desktop|agent_box] [--target auto|cloud|mac] [--compute-class standard|performance|nested] [--region us-east|eu-central] [--nested-kvm] [--auto-snapshot 60s|5m|0] [--auto-snapshot-keep 5] [--sleep-after 10m|2h|0] [--pause-after 5s|30s|0] [--lifetime 1h] [--network none|internet|allowlist] [--egress-allow HOST]... [--egress-deny HOST]... [--end-user ID] [--wake-on-http] [--no-wait]',summary:'Make a sandbox and wait until it runs. Supports opt-in packages (standard, browser, desktop, agent_box), hybrid --target cloud|mac|auto routing, bare-metal compute classes & multi-region routing, --nested-kvm (/dev/kvm + Docker), rolling --auto-snapshot, 5s idle pause (--pause-after), allowlist/denylist egress policies, B2B2C --end-user scoping, and --wake-on-http.'},
  {id:'sandbox.list',usage:'cvm sandbox list [--mine]',summary:'The sandboxes your key made, newest first. Signed in as a person, --mine keeps the ones you made.'},
  {id:'sandbox.get',usage:'cvm sandbox get SANDBOX',summary:'One sandbox: whether it runs, sleeps or failed, and its size.'},
  {id:'sandbox.exec',usage:'cvm sandbox exec [-i] [-t] [-e KEY=VALUE]... [-w DIR] [-u USER] SANDBOX -- COMMAND [ARG...]',summary:'Run a command in a running sandbox, its output streamed here; cvm exits with the command\'s exit code. -i sends this terminal\'s input, -t gives the command a terminal of this one\'s size, -e sets its environment, -w its folder, -u its user. Ctrl-C sends it INT; a second ends it.'},
@@ -308,7 +357,7 @@ const commands=[
  {id:'sandbox.sleep',usage:'cvm sandbox sleep SANDBOX [--wait]',summary:'Put a sandbox to sleep: it stops running and keeps its disk.'},
  {id:'sandbox.resume',usage:'cvm sandbox resume SANDBOX [--no-wait]',summary:'Wake a sleeping sandbox and wait until it runs.'},
  {id:'sandbox.delete',usage:'cvm sandbox delete SANDBOX --yes',summary:'Delete a sandbox and its disk, for good; any command running in it ends.'},
- {id:'sandbox.snapshot',usage:'cvm sandbox snapshot SANDBOX [--name NAME] [--no-wait]',summary:'Take a snapshot of a sandbox\'s disk and wait until it is ready. Only the key whose service account made the sandbox sees it.'},
+ {id:'sandbox.snapshot',usage:'cvm sandbox snapshot SANDBOX [--name NAME] [--kind disk|memory] [--codec zstd|s2|lz4] [--no-wait]',summary:'Take a snapshot of a sandbox\'s disk (or live memory) and wait until it is ready. Only the key whose service account made the sandbox sees it.'},
  {id:'sandbox.snapshots',usage:'cvm sandbox snapshots SANDBOX',summary:'A sandbox\'s snapshots, newest first: each one\'s state, name, and when it was asked for and taken.'},
  {id:'sandbox.restore',usage:'cvm sandbox restore SANDBOX SNAPSHOT [--no-wait]',summary:'Put a running sandbox back on one of its snapshots: its commands end and it starts again on the snapshot\'s disk. Waits until it is restored.'},
  {id:'sandbox.fork',usage:'cvm sandbox fork SANDBOX SNAPSHOT [--name NAME] [--size 4cpu-16gb] [--sleep-after 10m|2h|0] [--no-wait]',summary:'Make a new sandbox from a snapshot\'s disk and wait until it runs. It runs at the snapshot\'s size unless --size says otherwise.'},
@@ -317,10 +366,15 @@ const commands=[
  {id:'room',usage:'cvm room <list|create|threads|open|post|read|wait|claim|renew|release|complete|watch|rollup>',summary:'Shared Rooms & Threads decoupled from sessions: task leases, watchers, taint tracking and per-thread cost rollups.'},
  {id:'apps',usage:'cvm apps <list|create|fork|token|archive>',summary:'Drive-backed and sandbox-backed tenant Apps with capability-bridge tokens and 1-click Drive forking.'},
  {id:'listeners',usage:'cvm listeners <list|create|pause|resume|ingest|events|stats|delete>',summary:'Dynamic agent-authored event listeners with deterministic predicate filters and TTL expiry.'},
- {id:'workflows',usage:'cvm workflows <list|create|run|get>',summary:'Code-defined durable workflows riding on the shared Session step-ledger and awakeables.'},
+ {id:'workflows',usage:'cvm workflows <list|create|run|get | list_agents|create_agent|get_agent|update_agent|update|list_fingerprints>',summary:'Code-defined durable workflows (list|create|run|get) and control-plane workflow/agent-policy operations.'},
  {id:'pools',usage:'cvm pools <list|create|computers|archive>',summary:'N:M org computer pools and unified Cloud + local Mac computer inventory.'},
- {id:'key.quick',usage:'cvm key quick [--days 30] [--print]',summary:'Idempotently bootstrap a personal 30-day code:run key from your cvm login for 30-second sandbox/SDK access.'},
- {id:'skills.add',usage:'cvm skills <list | add build|sandbox|drive|rooms|deploy|apps|listeners|workflows|all>',summary:'Install focused standalone Caveman skills into Claude Code and Agent Skills directories.'},
+ {id:'stack',usage:'cvm stack <export|plan|apply|status|approve|rollback|pause|resume|list|revisions> [ARGS]',summary:'Declarative Agent Stacks: export primitives to Git, plan DAG + taint/amplification proofs, apply atomically with lockfile + Inbox holds, and inspect live K8s-style conditions.'},
+ {id:'credits',usage:'cvm credits [buy USD | auto --below USD --add USD --monthly USD | auto --off | card]',summary:'Your organization\'s balance for models on every provider, computers and drives: balance, spend and runway; buy prints a Checkout link for a person to pay; auto sets automatic reload.'},
+ {id:'keys.create',usage:'cvm keys create NAME [--project UUID] [--pays byok|credits|byok_then_credits] [--limit USD/daily|weekly|monthly|total]',summary:'Mint a gateway key and print its secret once: how it pays (your own provider keys, credits, or own keys first) and its credit limit.'},
+ {id:'keys.pays',usage:'cvm keys pays KEY_ID byok|credits|byok_then_credits [--project UUID]',summary:'Change how an existing gateway key pays, keeping its secret: your own provider keys, credits, or own keys first.'},
+ {id:'models',usage:'cvm models [QUERY] [--gateway URL]',summary:'The models the gateway sells, by slug: providers, the cheapest price per million tokens and context.'},
+ {id:'key.quick',usage:'cvm key quick [--project UUID] [--days 30] [--print] [--format json|table]',summary:'Idempotently bootstrap a personal 30-day code:run key from your cvm login for 30-second sandbox/SDK access.'},
+ {id:'skills.add',usage:'cvm skills <list | add sandbox|drive|rooms|deploy|apps|listeners|workflows|all>',summary:'Install a focused Caveman skill where every coding agent reads it (cvm setup installs deploy, sandbox and drive); cvm setup --remove takes it back.'},
 ];
 const argv=process.argv.slice(2);
 // What only the operation form of `evals validate` and `evals run` takes.
@@ -331,7 +385,7 @@ const onboarding=argv[0]==='setup'&&!(argv[1]&&!argv[1].startsWith('-'));
 // A skill cvm installed follows the installed cvm: an upgrade refreshes it on
 // the next command. Nothing is created here, and nothing here fails a command.
 if(!['--version','-v'].includes(argv[0])&&!(onboarding&&argv.includes('--remove'))){
- for(const dir of Object.values(skillDirs))try{if(readFileSync(join(dir,marker),'utf8')!==version)installSkill(dir);}catch{}
+ for(const root of Object.values(skillRoots))for(const id of skills)try{const dir=join(root,id);if(readFileSync(join(dir,marker),'utf8')!==version)installSkill(dir);}catch{}
 }
 if(argv[0]==='--version'||argv[0]==='-v'){
  process.stdout.write(version+'\n');
@@ -376,6 +430,10 @@ if(argv[0]==='--version'||argv[0]==='-v'){
 }else if(argv[0]==='sessions'){
  const {sessions}=await import('./sessions.mjs');
  process.exitCode=await sessions(argv.slice(1),{context});
+}else if(argv[0]==='secrets'){
+ // The organization's secrets. A value comes in on stdin or from a file, never argv.
+ const {secrets}=await import('./secrets.mjs');
+ process.exitCode=await secrets(argv.slice(1),{context});
 }else if(argv[0]==='connect'){
  // Connectors. A sign-in opens the browser as cvm login does.
  const {connect}=await import('./connect.mjs');
@@ -388,22 +446,48 @@ if(argv[0]==='--version'||argv[0]==='-v'){
 }else if(argv[0]==='sandbox'){
  // Sandboxes: computers made and used from outside them, on the SDK's Sandboxes client.
  const {sandbox}=await import('./sandbox.mjs');
- const {readCachedPersonalKey}=await import('./platform2027.mjs');
+ const {readCachedPersonalKey,bootstrapPersonalKey}=await import('./platform2027.mjs');
+ const isPublicStatus=argv[1]==='status';
  const sandboxContext=async()=>{
   const ctx=await context();
-  if(!process.env.CAVE_TOKEN&&!process.env.CAVE_NO_AUTO_KEY){
-   const cached=readCachedPersonalKey();
+  if(!isPublicStatus&&!process.env.CAVE_TOKEN&&!process.env.CAVE_NO_AUTO_KEY){
+   const cached=readCachedPersonalKey(ctx.baseURL);
    if(cached)return {...ctx,token:cached};
+   // Auto-bootstrap a bounded 30-day personal code:run key once when signed in via `cvm login`.
+   if(ctx.token&&!ctx.token.startsWith('cave_')){
+    try{
+     const minted=await bootstrapPersonalKey(async()=>ctx,{save:true,expiresInDays:30,projectId:ctx.projectId});
+     if(minted.full_key)return {...ctx,token:minted.full_key};
+    }catch(err){
+     // Surface real permission/project errors clearly instead of swallowing and looping back to `cvm key quick`.
+     if(err?.httpStatus===403||err?.code==='cave_forbidden'||err?.code==='cave_project_forbidden'||err?.code==='cave_code_personal_key_browser_required'){
+      const {CloudError}=await client();
+      const detail=err.message?` (${err.message})`:'';
+      throw Object.assign(new CloudError(err.code||'cave_forbidden',`Could not auto-bootstrap a personal code:run key${detail}. Ask an org admin with org:update to mint a code:run key or set CAVE_TOKEN=cave_live_....`,3),{local:true});
+     }
+     if(err?.code==='cave_project_required'){
+      const {CloudError}=await client();
+      throw Object.assign(new CloudError('cave_project_required','Could not auto-bootstrap a personal code:run key: your account spans multiple projects. Run `cvm key quick --project UUID` or set CAVE_TOKEN=cave_live_....',2),{local:true});
+     }
+    }
+   }
   }
   return ctx;
  };
  process.exitCode=await sandbox(argv.slice(1),{context:sandboxContext});
+}else if(argv[0]==='credits'||argv[0]==='models'||argv[0]==='keys'&&(argv[1]==='create'||argv[1]==='pays')){
+ // Credits, a gateway key that pays from them, and the models they reach.
+ const verbs=await import('./credits.mjs');
+ process.exitCode=argv[0]!=='keys'?await verbs[argv[0]](argv.slice(1),{context}):argv[1]==='pays'?await verbs.keysPays(argv.slice(2),{context}):await verbs.keysCreate(argv.slice(2),{context});
 }else if(argv[0]==='room'){
  const {room}=await import('./rooms.mjs');
  process.exitCode=await room(argv.slice(1),{context});
-}else if(['apps','listeners','workflows','pools','key','skills'].includes(argv[0])){
+}else if(argv[0]==='stack'){
+ const {stack}=await import('./stack.mjs');
+ process.exitCode=await stack(argv.slice(1),{context});
+}else if(['apps','listeners','pools','key','skills','signup','verify','run-box'].includes(argv[0])||(argv[0]==='workflows'&&(!argv[1]||['list','create','run','get','--help','-h','help'].includes(argv[1])))){
  const p27=await import('./platform2027.mjs');
- const map={apps:p27.appsCmd,listeners:p27.listenersCmd,workflows:p27.workflowsCmd,pools:p27.poolsCmd,key:p27.keyCmd,skills:p27.skillsCmd};
+ const map={apps:p27.appsCmd,listeners:p27.listenersCmd,workflows:p27.workflowsCmd,pools:p27.poolsCmd,key:p27.keyCmd,skills:p27.skillsCmd,signup:p27.signupCmd,verify:p27.verifyCmd,'run-box':p27.runBoxCmd};
  process.exitCode=await map[argv[0]](argv.slice(1),{context});
 }else if(argv[0]==='evals'&&['ci','watch'].includes(argv[1])){
  const {evalsCI,evalsWatch}=await import('./ci.mjs');

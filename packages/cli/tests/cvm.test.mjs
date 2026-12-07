@@ -23,7 +23,7 @@ async function home(){
 // CLI: setup never touches this machine's own agents.
 function run(args,{dir,env={},input}={}){
  return new Promise(resolve=>{
-  const base={...process.env};for(const k of ['CAVE_TOKEN','CAVE_API_URL','CAVE_PROJECT_ID','CAVE_CLOUD_PROFILE','CLAUDE_CONFIG_DIR','CODEX_HOME','XDG_CONFIG_HOME'])delete base[k];
+  const base={...process.env};for(const k of ['CAVE_TOKEN','CAVE_API_URL','CAVE_PROJECT_ID','CAVE_CLOUD_PROFILE','CLAUDE_CONFIG_DIR','CODEX_HOME','XDG_CONFIG_HOME','CAVEMAN_CODE_HOME'])delete base[k];
   const child=spawn(process.execPath,[cvm,...args],{cwd:dir,env:{...base,HOME:dir,USERPROFILE:dir,APPDATA:join(dir,'AppData','Roaming'),...process.platform==='win32'?{}:{PATH:'/usr/bin:/bin'},CAVEMAN_HOME:join(dir,'.caveman'),CAVE_NO_KEYCHAIN:'1',CAVE_NO_BROWSER:'1',...env}});
   let stdout='',stderr='';child.stdout.on('data',d=>stdout+=d);child.stderr.on('data',d=>stderr+=d);
   if(input!==undefined)child.stdin.end(input);
@@ -402,6 +402,10 @@ function device({token=polls=>polls===1?[400,{error:'authorization_pending'}]:[2
  });
 }
 const body=(api,path)=>JSON.parse(api.seen.find(s=>s.path.endsWith(path)).body);
+const setupHint='Run cvm setup to give Claude Code, Codex, Cursor and Caveman Code the Caveman skills.';
+// The skills setup installs, and the focused ones `cvm skills add` adds.
+const setupSkills=['caveman-cloud','caveman-deploy','caveman-sandbox','caveman-drive'];
+const bundled=id=>fileURLToPath(new URL(`../dist/skills/${id}/`,import.meta.url));
 
 test('login: a device code, a pending poll, the grant, then the receipt; stored as caveman login stores it, without gatewayUrl',async()=>{
  const dir=await home();
@@ -410,7 +414,7 @@ test('login: a device code, a pending poll, the grant, then the receipt; stored 
   await writeFile(join(dir,'.caveman-cloud','config.json'),JSON.stringify({telemetry:{enabled:false},gatewayUrl:'https://old.test',token:'legacy',logoutPendingLocalCleanup:true}));
   const result=await run(['login','--instance',api.url+'/'],{dir});
   assert.equal(result.code,0,result.stdout+result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout),{signed_in:true,api:api.url,project_id:project});
+  assert.deepEqual(JSON.parse(result.stdout),{signed_in:true,api:api.url,project_id:project,next:setupHint});
   assert.match(result.stderr,/ABCD-EFGH/);
   assert.deepEqual(api.seen.map(s=>s.path),['/api/v1/auth/device/code','/api/v1/auth/device/token','/api/v1/auth/device/token','/api/v1/auth/device/ack']);
   assert.deepEqual(JSON.parse(api.seen[1].body),{device_code:'dc'});
@@ -459,6 +463,31 @@ test('login: a denied grant and a closed installation exit 3 and say so',async()
  }finally{denied.close();closed.close();}
 });
 
+test('login suggests cvm setup, in a field of its JSON or a line of its table, until an agent here reads a Caveman skill',async()=>{
+ const api=await device();
+ try{
+  // An agent with no skill: the hint.
+  const dir=await home();await mkdir(join(dir,'.codex'));
+  const json=await run(['login','--format','json'],{dir,env:{CAVE_API_URL:api.url}});
+  assert.equal(json.code,0,json.stdout+json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout),{signed_in:true,api:api.url,project_id:project,next:setupHint});
+  const table=await run(['login','--format','table'],{dir,env:{CAVE_API_URL:api.url}});
+  assert.equal(table.code,0,table.stdout+table.stderr);
+  assert.equal(table.stdout,`Signed in to ${api.url}.\n${setupHint}\n`);
+  // Caveman Code with its skills: no hint. A skill counts whoever installed it.
+  const code=await home();await mkdir(join(code,'.caveman-code'));
+  await mkdir(join(code,'.agents','skills','caveman-drive'),{recursive:true});await writeFile(join(code,'.agents','skills','caveman-drive','SKILL.md'),'mine');
+  assert.deepEqual(JSON.parse((await run(['login'],{dir:code,env:{CAVE_API_URL:api.url}})).stdout),{signed_in:true,api:api.url,project_id:project});
+  assert.equal((await run(['login','--format','table'],{dir:code,env:{CAVE_API_URL:api.url}})).stdout,`Signed in to ${api.url}.\n`);
+  // A skill only in a folder no agent found here reads does not count: Claude
+  // Code reads ~/.claude/skills, not ~/.agents/skills.
+  const stray=await home();await mkdir(join(stray,'.claude'));
+  await mkdir(join(stray,'.agents','skills','caveman-cloud'),{recursive:true});await writeFile(join(stray,'.agents','skills','caveman-cloud','SKILL.md'),'x');
+  assert.equal(JSON.parse((await run(['login'],{dir:stray,env:{CAVE_API_URL:api.url}})).stdout).next,setupHint);
+  assert.equal((await run(['login','--format','yaml'],{dir,env:{CAVE_API_URL:api.url}})).code,2);
+ }finally{api.close();}
+});
+
 test('setup signs in when signed out, takes the grant\'s project and installs for the agent named',async()=>{
  const dir=await home();
  const api=await device();
@@ -466,7 +495,7 @@ test('setup signs in when signed out, takes the grant\'s project and installs fo
   const result=await run(['setup','--agent','codex'],{dir,env:{CAVE_API_URL:api.url}});
   assert.equal(result.code,0,result.stdout+result.stderr);
   const out=JSON.parse(result.stdout);
-  assert.deepEqual(out.skill.installed,[{agent:'codex',path:join(dir,'.agents','skills','caveman-cloud')}]);
+  assert.deepEqual([out.skill.names,out.skill.installed],[setupSkills,[{agent:'codex',dir:join(dir,'.agents','skills')}]]);
   assert.deepEqual([out.signed_in,out.project,out.onboarding_reported],[true,{id:project,name:'Shop'},true]);
   assert.equal(body(api,'wizard.start').client,'codex');
   assert.match(out.next,/^Open Codex /);
@@ -482,14 +511,17 @@ test('setup verifies the project, saves it as cvm context set does, installs the
  try{
   const result=await run(['setup','--project',project,'--agent','claude','--format','json'],{dir,env:{CAVE_TOKEN:'ci-token',CAVE_API_URL:api.url}});
   assert.equal(result.code,0,result.stdout+result.stderr);
-  const installed=join(dir,'.claude','skills','caveman-cloud');
-  assert.deepEqual(JSON.parse(result.stdout),{ok:true,signed_in:true,api:api.url,project:{id:project,name:'Shop'},skill:{version,installed:[{agent:'claude',path:installed}],refused:[]},
+  const skills=join(dir,'.claude','skills'),installed=join(skills,'caveman-cloud');
+  assert.deepEqual(JSON.parse(result.stdout),{ok:true,signed_in:true,api:api.url,project:{id:project,name:'Shop'},skill:{version,names:setupSkills,installed:[{agent:'claude',dir:skills}],refused:[]},
    agents:[{id:'claude',skill:'changed',mcp:'changed'}],onboarding_reported:true,next:'Open Claude Code in your repository and ask: "Set up Caveman Cloud for this repository."'});
   assert.ok(api.seen.every(s=>s.auth==='Bearer ci-token'));
   assert.ok(!api.seen.some(s=>s.path.startsWith('/api/v1/auth/')),'CAVE_TOKEN is never traded for a sign-in');
   assert.equal(await readFile(join(installed,'SKILL.md'),'utf8'),await readFile(join(bundle,'SKILL.md'),'utf8'));
   for(const id of suite.slice(1))await access(join(installed,'references',id+'.md'));
-  assert.equal(await readFile(join(installed,'.cvm-version'),'utf8'),version);
+  // The Cloud skill and the three for building on Cloud, each cvm's, and no other.
+  assert.deepEqual((await readdir(skills)).sort(),[...setupSkills].sort());
+  for(const id of setupSkills)assert.equal(await readFile(join(skills,id,'.cvm-version'),'utf8'),version,id);
+  for(const id of setupSkills.slice(1))assert.equal(await readFile(join(skills,id,'SKILL.md'),'utf8'),await readFile(join(bundled(id),'SKILL.md'),'utf8'),id);
   assert.equal(JSON.parse(await readFile(join(dir,'.caveman-cloud','profiles.json'),'utf8')).project_id,project);
   await assert.rejects(access(join(dir,'.caveman-cloud.json')),'nothing written in the repository');
   assert.deepEqual(body(api,'wizard.start'),{client:'claude'}); // not a git checkout: no repository facts
@@ -503,7 +535,7 @@ test('setup verifies the project, saves it as cvm context set does, installs the
   assert.deepEqual([...new Set(updates.map(u=>u.phase))],['planning','editing','completed']);
   const last=updates.at(-1);
   assert.deepEqual(last.tasks.map(t=>t.status),Array(7).fill('done'));
-  assert.deepEqual([last.tasks[3].detail,last.tasks[6].detail,last.pending_input],['Claude Code','connected to Claude Code','']);
+  assert.deepEqual([last.tasks[3].detail,last.tasks[4].detail,last.tasks[6].detail,last.pending_input],['Claude Code',`caveman-cloud, caveman-deploy, caveman-sandbox, caveman-drive in ${join('~','.claude','skills')}`,'connected to Claude Code','']);
   // Run again: nothing to change, and the agent's config is read, not rewritten.
   const again=await run(['setup','--project',project,'--agent','claude'],{dir,env:{CAVE_TOKEN:'ci-token',CAVE_API_URL:api.url}});
   assert.equal(again.code,0);
@@ -545,13 +577,18 @@ test('setup leaves a caveman-cloud skill it did not install alone and exits 1',a
 
 test('setup --remove deletes only the skills cvm installed',async()=>{
  const dir=await home(),ours=join(dir,'.claude','skills','caveman-cloud'),theirs=join(dir,'.agents','skills','caveman-cloud');
+ // A focused skill cvm installed goes too; one of the same name it did not stays.
+ const rooms=join(dir,'.agents','skills','caveman-rooms'),deploy=join(dir,'.agents','skills','caveman-deploy');
  await mkdir(ours,{recursive:true});await writeFile(join(ours,'.cvm-version'),'0.0.1');
+ await mkdir(rooms,{recursive:true});await writeFile(join(rooms,'.cvm-version'),version);
  await mkdir(theirs,{recursive:true});await writeFile(join(theirs,'SKILL.md'),'mine');
+ await mkdir(deploy,{recursive:true});await writeFile(join(deploy,'SKILL.md'),'mine');
  await mkdir(join(dir,'.claude','skills','.caveman-cloud-interrupted'));
  const result=await run(['setup','--remove','--format','json'],{dir});
  assert.equal(result.code,0,result.stdout);
- assert.deepEqual(JSON.parse(result.stdout),{skill:{removed:[ours]},mcp:{removed:[]}});
+ assert.deepEqual(JSON.parse(result.stdout),{skill:{removed:[ours,rooms]},mcp:{removed:[]}});
  assert.deepEqual(await readdir(join(dir,'.claude','skills')),[],'what an interrupted install left goes too');
+ assert.deepEqual((await readdir(join(dir,'.agents','skills'))).sort(),['caveman-cloud','caveman-deploy']);
  assert.equal(await readFile(join(theirs,'SKILL.md'),'utf8'),'mine');
 });
 
@@ -665,7 +702,7 @@ test('setup connects every agent it finds, a re-run changes nothing, and --remov
   assert.equal(first.code,0,first.stdout+first.stderr);
   const out=JSON.parse(first.stdout);
   assert.deepEqual(out.agents,['claude','codex','cursor','vscode','windsurf','gemini','opencode'].map(id=>({id,skill:'changed',mcp:'changed',...id==='opencode'?{reason:'replaced the caveman v4 entry'}:{}})));
-  assert.deepEqual(out.skill.installed.map(i=>i.path),[join(dir,'.claude','skills','caveman-cloud'),...Array(6).fill(join(dir,'.agents','skills','caveman-cloud'))]);
+  assert.deepEqual(out.skill.installed.map(i=>i.dir),[join(dir,'.claude','skills'),...Array(6).fill(join(dir,'.agents','skills'))]);
   assert.equal(body(api,'wizard.start').client,'claude');
   // No cvm on PATH here: every agent runs this cvm by absolute paths.
   const server={command:process.execPath,args:[cvm,'mcp']};
@@ -690,7 +727,8 @@ test('setup connects every agent it finds, a re-run changes nothing, and --remov
   for(const id of ['cursor','gemini','codex'])assert.equal(await readFile(paths[id],'utf8'),seeds[id],id);
   for(const id of ['claude','vscode','windsurf'])assert.equal(await exists(paths[id]),false,id);
   assert.deepEqual((await read('opencode')).mcp,{},'the v4 entry it replaced is not brought back');
-  assert.equal(await exists(join(dir,'.agents','skills','caveman-cloud')),false);
+  assert.deepEqual(JSON.parse(removed.stdout).skill.removed,['.claude','.agents'].flatMap(root=>setupSkills.map(id=>join(dir,root,'skills',id))));
+  for(const root of ['.claude','.agents'])assert.deepEqual(await readdir(join(dir,root,'skills')),[],root);
  }finally{api.close();}
 });
 
@@ -830,6 +868,86 @@ test('with no coding agent setup fails, says so, closes the session failed, and 
   const last=JSON.parse(api.seen.filter(s=>s.path.endsWith('/wizard.update')).at(-1).body);
   assert.deepEqual([last.phase,last.error,last.tasks[6].status,last.tasks[6].detail],['failed','No coding agent found on this machine.','failed','No coding agent found on this machine.']);
  }finally{api.close();}
+});
+
+test('setup finds Caveman Code by its runtime home, gives it the skills and no MCP server, and --remove takes them back',async()=>{
+ const dir=await home(),skills=join(dir,'.agents','skills');
+ await mkdir(join(dir,'.caveman-code'));
+ const api=await device();
+ try{
+  const env={CAVE_TOKEN:'ci-token',CAVE_API_URL:api.url};
+  const result=await run(['setup','--project',project],{dir,env});
+  assert.equal(result.code,0,result.stdout+result.stderr);
+  const out=JSON.parse(result.stdout);
+  assert.deepEqual([out.ok,out.agents,out.skill.installed,out.skill.refused],[true,[{id:'caveman-code',skill:'changed',mcp:'none'}],[{agent:'caveman-code',dir:skills}],[]]);
+  assert.equal(out.next,'Open Caveman Code in your repository and ask: "Set up Caveman Cloud for this repository."');
+  for(const id of setupSkills){
+   assert.equal(await readFile(join(skills,id,'SKILL.md'),'utf8'),await readFile(join(bundled(id),'SKILL.md'),'utf8'),id);
+   assert.equal(await readFile(join(skills,id,'.cvm-version'),'utf8'),version,id);
+  }
+  // Skills only: no agent's config written, and no MCP entry recorded.
+  assert.deepEqual((await readdir(dir)).sort(),['.agents','.caveman','.caveman-cloud','.caveman-code']);
+  assert.equal(await exists(join(dir,'.caveman','cvm-setup.json')),false);
+  // The console's session names an agent the server knows: codex, as when none is found.
+  assert.equal(body(api,'wizard.start').client,'codex');
+  const last=JSON.parse(api.seen.filter(s=>s.path.endsWith('/wizard.update')).at(-1).body);
+  assert.deepEqual([last.phase,last.tasks[3].detail,last.tasks[5].status,last.tasks[5].detail,last.tasks[6].detail],['completed','Caveman Code','done','none needed for Caveman Code','connected to Caveman Code']);
+  assert.deepEqual(JSON.parse((await run(['setup','--project',project],{dir,env})).stdout).agents,[{id:'caveman-code',skill:'unchanged',mcp:'none'}]);
+  const table=await run(['setup','--project',project,'--format','table'],{dir,env:{...env,CI:'1'}});
+  assert.equal(table.code,0,table.stdout);
+  assert.match(table.stdout,/✓ Caveman Cloud is connected to Caveman Code\.\n/);
+  // Named beside an agent that takes the server: that one gets it, and names the session.
+  api.seen.length=0;
+  const both=JSON.parse((await run(['setup','--project',project,'--agent','caveman-code,cursor'],{dir,env})).stdout);
+  assert.deepEqual(both.agents,[{id:'caveman-code',skill:'unchanged',mcp:'none'},{id:'cursor',skill:'unchanged',mcp:'changed'}]);
+  assert.equal(body(api,'wizard.start').client,'cursor');
+  // --remove: every skill and the one MCP entry.
+  const removed=JSON.parse((await run(['setup','--remove','--format','json'],{dir})).stdout);
+  assert.deepEqual([removed.skill.removed,removed.mcp.removed.map(r=>r.agent)],[setupSkills.map(id=>join(skills,id)),['cursor']]);
+  assert.deepEqual(await readdir(skills),[]);
+ }finally{api.close();}
+});
+
+test('Caveman Code is found by the desktop app\'s profile, packaged or development, or by CAVEMAN_CODE_HOME, and --agent names it',async()=>{
+ const appData=process.platform==='darwin'?['Library','Application Support']:process.platform==='win32'?['AppData','Roaming']:['.config'];
+ const api=await device();
+ try{
+  const env={CAVE_TOKEN:'ci-token',CAVE_API_URL:api.url},ids=async(dir,extra={})=>JSON.parse((await run(['setup','--project',project],{dir,env:{...env,...extra}})).stdout).agents.map(a=>a.id);
+  for(const profile of ['Caveman Code','Caveman Code (Dev)']){
+   const dir=await home();await mkdir(join(dir,...appData,profile),{recursive:true});
+   assert.deepEqual(await ids(dir),['caveman-code'],profile);
+  }
+  const dir=await home(),elsewhere=join(dir,'code-home');await mkdir(elsewhere);
+  assert.deepEqual(await ids(dir,{CAVEMAN_CODE_HOME:elsewhere}),['caveman-code']);
+  assert.deepEqual(await ids(dir),[],'without it, nothing here is Caveman Code');
+  const unknown=await run(['setup','--agent','caveman'],{dir,env});
+  assert.equal(unknown.code,2,unknown.stdout);
+  assert.match(JSON.parse(unknown.stdout).error.message,/--agent claude,codex,cursor,vscode,windsurf,gemini,opencode,caveman-code\]/);
+ }finally{api.close();}
+});
+
+test('cvm skills add installs as setup does: marked, refreshed after an upgrade, taken back by setup --remove, never over a folder cvm did not install',async()=>{
+ const dir=await home(),claude=join(dir,'.claude','skills'),shared=join(dir,'.agents','skills'),rooms=bundled('caveman-rooms');
+ const added=await run(['skills','add','rooms'],{dir});
+ assert.equal(added.code,0,added.stdout);
+ assert.deepEqual(JSON.parse(added.stdout),{ok:true,installed:['caveman-rooms'],targets:[claude,shared]});
+ for(const root of [claude,shared]){
+  assert.equal(await readFile(join(root,'caveman-rooms','SKILL.md'),'utf8'),await readFile(join(rooms,'SKILL.md'),'utf8'));
+  assert.equal(await readFile(join(root,'caveman-rooms','.cvm-version'),'utf8'),version);
+ }
+ await writeFile(join(claude,'caveman-rooms','.cvm-version'),'0.0.1');await writeFile(join(claude,'caveman-rooms','SKILL.md'),'stale');
+ assert.equal((await run(['--help'],{dir})).code,0);
+ assert.equal(await readFile(join(claude,'caveman-rooms','SKILL.md'),'utf8'),await readFile(join(rooms,'SKILL.md'),'utf8'));
+ await mkdir(join(shared,'caveman-drive'));await writeFile(join(shared,'caveman-drive','SKILL.md'),'mine');
+ const refused=await run(['skills','add','drive'],{dir});
+ assert.equal(refused.code,1,refused.stdout);
+ assert.deepEqual(JSON.parse(refused.stdout),{ok:false,installed:[],targets:[claude,shared],refused:[{path:join(shared,'caveman-drive'),reason:'it holds a caveman-drive skill cvm did not install'}]});
+ assert.equal(await readFile(join(shared,'caveman-drive','SKILL.md'),'utf8'),'mine');
+ assert.equal(await readFile(join(claude,'caveman-drive','.cvm-version'),'utf8'),version,'the other folder still gets it');
+ assert.equal((await run(['skills','add','nope'],{dir})).code,2);
+ const removed=JSON.parse((await run(['setup','--remove','--format','json'],{dir})).stdout);
+ assert.deepEqual(removed.skill.removed,[join(claude,'caveman-drive'),join(claude,'caveman-rooms'),join(shared,'caveman-rooms')]);
+ assert.deepEqual(await readdir(shared),['caveman-drive']);
 });
 
 test('versions compare as semver, prereleases included',async()=>{

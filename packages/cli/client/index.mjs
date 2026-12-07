@@ -202,6 +202,12 @@ function helpFormat(argv,fallback){
  return format;
 }
 const helpWord=word=>['--help','-h','help'].includes(word);
+// Use the same endpoint, credential and project precedence for direct CLI commands.
+export async function resolveCloudContext(host) {
+  const {cloudContext}=await import('./context.mjs');
+  return cloudContext(host).resolve();
+}
+
 // commands: what the host CLI answers itself (cvm setup, login, evals init ...), as {id, usage, summary}, so help lists them.
 export async function runCloudCLI(argv,{context:hostContext,login,commands:hostCommands=[]}={}){
  let format=process.stdout.isTTY?'table':'json';

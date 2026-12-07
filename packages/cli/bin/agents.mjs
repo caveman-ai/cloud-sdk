@@ -1,11 +1,12 @@
 // The coding agents `cvm setup` connects: where each keeps its skills and its
-// MCP servers, and the edits that add or take back the Caveman Cloud ones.
-// Every path here is the agent's documented user-level location.
-import {readFileSync,writeFileSync,mkdirSync,renameSync,existsSync,realpathSync,cpSync,rmSync,readdirSync,statSync,unlinkSync} from 'node:fs';
+// MCP servers, and the edits that add or take back the Caveman ones. Every
+// path here is the agent's documented user-level location; Caveman Code's are
+// the ones its own code uses.
+import {readFileSync,writeFileSync,mkdirSync,renameSync,existsSync,realpathSync,cpSync,rmSync,readdirSync,statSync,lstatSync,unlinkSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {homedir,tmpdir} from 'node:os';
-import {join,dirname,delimiter} from 'node:path';
+import {join,dirname,basename,delimiter,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 export const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
@@ -15,12 +16,22 @@ const xdg=env.XDG_CONFIG_HOME||join(home,'.config'),appData=env.APPDATA||join(ho
 const claudeDir=env.CLAUDE_CONFIG_DIR||join(home,'.claude'),codexDir=env.CODEX_HOME||join(home,'.codex');
 export const onPath=name=>(env.PATH??'').split(delimiter).find(dir=>dir&&['',...(win?['.cmd','.exe']:[])].some(ext=>existsSync(join(dir,name+ext))));
 
-// The Caveman Cloud skill, built from public/skills into this package. Claude
-// Code reads its own skills directory; every other agent here reads the open
-// Agent Skills one.
-export const skillDirs={claude:join(claudeDir,'skills',NAME),agents:join(home,'.agents','skills',NAME)};
+// The skills cvm installs, built from public/skills into this package: the
+// Caveman Cloud skill and the focused ones. `cvm setup` installs the Cloud
+// skill and the three for building on Cloud; `cvm skills add` any of them.
+export const focusedSkills=['caveman-deploy','caveman-sandbox','caveman-drive','caveman-rooms','caveman-apps','caveman-listeners','caveman-workflows','caveman-build'];
+export const skills=[NAME,...focusedSkills];
+export const setupSkills=skills.slice(0,4);
+// The folders the agents read skills from: Claude Code reads its own; every
+// other agent here reads the open Agent Skills one.
+export const skillRoots={claude:join(claudeDir,'skills'),agents:join(home,'.agents','skills')};
 export const marker='.cvm-version';
-const bundle=fileURLToPath(new URL('../dist/skills/caveman-cloud',import.meta.url));
+// A skill folder's bundle, by the folder's name.
+function bundle(dir){
+ const id=basename(dir);
+ if(!skills.includes(id))throw new Error(`cvm has no skill named ${id}`);
+ return fileURLToPath(new URL(`../dist/skills/${id}`,import.meta.url));
+}
 // One cvm at a time changes a skills directory, and first clears what an
 // interrupted one left. A lock over a minute old is a crashed cvm's (two cvms
 // taking over the same stale lock at one moment can both go ahead).
@@ -42,10 +53,11 @@ export function locked(dir,work){
 export function installSkill(dir){
  mkdirSync(dirname(dir),{recursive:true});
  return locked(dir,()=>{
-  if(existsSync(dir)&&!existsSync(join(dir,marker)))return 'it holds a caveman-cloud skill cvm did not install';
+  try{if(lstatSync(dir).isSymbolicLink())return `refusing to overwrite symlink target ${basename(dir)}`;}catch(err){if(err?.code!=='ENOENT')throw err;}
+  if(existsSync(dir)&&!existsSync(join(dir,marker)))return `it holds a ${basename(dir)} skill cvm did not install`;
   const next=join(dirname(dir),`.caveman-cloud-${randomUUID()}`),old=next+'-old';
   try{
-   cpSync(bundle,next,{recursive:true});writeFileSync(join(next,marker),version);
+   cpSync(bundle(dir),next,{recursive:true});writeFileSync(join(next,marker),version);
    if(existsSync(dir))renameSync(dir,old);
    renameSync(next,dir);
   }catch(error){
@@ -59,7 +71,7 @@ export function installSkill(dir){
 // The installed skill is this version's bundle, file for file.
 export function skillCurrent(dir){
  const same=(a,b)=>readdirSync(a,{withFileTypes:true}).every(e=>e.isDirectory()?same(join(a,e.name),join(b,e.name)):readFileSync(join(a,e.name)).equals(readFileSync(join(b,e.name))));
- try{return readFileSync(join(dir,marker),'utf8')===version&&same(bundle,dir);}catch{return false;}
+ try{return readFileSync(join(dir,marker),'utf8')===version&&same(bundle(dir),dir);}catch{return false;}
 }
 export const removeSkill=dir=>existsSync(dirname(dir))&&locked(dir,()=>existsSync(join(dir,marker))&&(rmSync(dir,{recursive:true,force:true}),true))===true;
 
@@ -146,20 +158,30 @@ const toml={
 
 const stdio=command=>({command:command[0],args:command.slice(1)});
 const devin=win?join(appData,'devin'):join(xdg,'devin'),windsurf=join(home,'.codeium','windsurf');
-const vscode=process.platform==='darwin'?join(home,'Library','Application Support','Code','User'):win?join(appData,'Code','User'):join(xdg,'Code','User');
+// Where an Electron app keeps its profile: app.getPath('appData').
+const appSupport=process.platform==='darwin'?join(home,'Library','Application Support'):win?appData:xdg;
+const vscode=join(appSupport,'Code','User');
 const opencode=join(xdg,'opencode');
-// gui: the agent is an app that does not inherit the shell's PATH, so its
-// server runs by absolute paths.
+// Caveman Code's runtime home: CAVEMAN_CODE_HOME, else ~/.caveman-code.
+const codeHomeSet=env.CAVEMAN_CODE_HOME?.trim();
+const codeHome=codeHomeSet?resolve(codeHomeSet==='~'?home:codeHomeSet.replace(/^~(?=[/\\])/,home)):join(home,'.caveman-code');
+// skills: the folder the agent reads skills from. gui: the agent is an app
+// that does not inherit the shell's PATH, so its server runs by absolute
+// paths. mcp:false: the agent takes the skills and no MCP server.
 export const agents=[
- {id:'claude',name:'Claude Code',bin:'claude',dirs:[claudeDir],skill:skillDirs.claude,config:join(env.CLAUDE_CONFIG_DIR||home,'.claude.json'),format:jsonFormat('mcpServers',command=>({type:'stdio',...stdio(command),env:{}}))},
- {id:'codex',name:'Codex',bin:'codex',dirs:[codexDir],skill:skillDirs.agents,config:join(codexDir,'config.toml'),format:toml},
- {id:'cursor',name:'Cursor',gui:true,dirs:[join(home,'.cursor')],skill:skillDirs.agents,config:join(home,'.cursor','mcp.json'),format:jsonFormat('mcpServers',command=>({type:'stdio',...stdio(command)}))},
- {id:'vscode',name:'VS Code',gui:true,dirs:[vscode],skill:skillDirs.agents,config:join(vscode,'mcp.json'),format:jsonFormat('servers',command=>({type:'stdio',...stdio(command)}))},
+ {id:'claude',name:'Claude Code',bin:'claude',dirs:[claudeDir],skills:skillRoots.claude,config:join(env.CLAUDE_CONFIG_DIR||home,'.claude.json'),format:jsonFormat('mcpServers',command=>({type:'stdio',...stdio(command),env:{}}))},
+ {id:'codex',name:'Codex',bin:'codex',dirs:[codexDir],skills:skillRoots.agents,config:join(codexDir,'config.toml'),format:toml},
+ {id:'cursor',name:'Cursor',gui:true,dirs:[join(home,'.cursor')],skills:skillRoots.agents,config:join(home,'.cursor','mcp.json'),format:jsonFormat('mcpServers',command=>({type:'stdio',...stdio(command)}))},
+ {id:'vscode',name:'VS Code',gui:true,dirs:[vscode],skills:skillRoots.agents,config:join(vscode,'mcp.json'),format:jsonFormat('servers',command=>({type:'stdio',...stdio(command)}))},
  // Windsurf is now Devin Desktop: its config moved to ~/.config/devin, and an
  // older install still reads ~/.codeium/windsurf.
- {id:'windsurf',name:'Windsurf',gui:true,dirs:[devin,windsurf],skill:skillDirs.agents,config:join(existsSync(devin)?devin:windsurf,'mcp_config.json'),format:jsonFormat('mcpServers',stdio)},
- {id:'gemini',name:'Gemini CLI',bin:'gemini',dirs:[join(home,'.gemini')],skill:skillDirs.agents,config:join(home,'.gemini','settings.json'),format:jsonFormat('mcpServers',stdio)},
- {id:'opencode',name:'OpenCode',bin:'opencode',dirs:[opencode],skill:skillDirs.agents,config:join(opencode,existsSync(join(opencode,'opencode.json'))||!existsSync(join(opencode,'opencode.jsonc'))?'opencode.json':'opencode.jsonc'),format:jsonFormat('mcp',command=>({type:'local',command,enabled:true}))},
+ {id:'windsurf',name:'Windsurf',gui:true,dirs:[devin,windsurf],skills:skillRoots.agents,config:join(existsSync(devin)?devin:windsurf,'mcp_config.json'),format:jsonFormat('mcpServers',stdio)},
+ {id:'gemini',name:'Gemini CLI',bin:'gemini',dirs:[join(home,'.gemini')],skills:skillRoots.agents,config:join(home,'.gemini','settings.json'),format:jsonFormat('mcpServers',stdio)},
+ {id:'opencode',name:'OpenCode',bin:'opencode',dirs:[opencode],skills:skillRoots.agents,config:join(opencode,existsSync(join(opencode,'opencode.json'))||!existsSync(join(opencode,'opencode.jsonc'))?'opencode.json':'opencode.jsonc'),format:jsonFormat('mcp',command=>({type:'local',command,enabled:true}))},
+ // Caveman Code reads ~/.agents/skills as My skills and reaches Cloud with its
+ // own sign-in. It is found by its runtime's home or by the desktop app's
+ // profile, the packaged one or the development one.
+ {id:'caveman-code',name:'Caveman Code',mcp:false,dirs:[codeHome,join(appSupport,'Caveman Code'),join(appSupport,'Caveman Code (Dev)')],skills:skillRoots.agents},
 ];
 // The node an app should start: the PATH's own `node` (Homebrew's
 // /opt/homebrew/bin/node) when it is this one, because the versioned path
@@ -174,7 +196,10 @@ export function stableNode(){
   return path;
  }catch{return process.execPath;}
 }
-export const detected=()=>agents.filter(a=>a.bin&&onPath(a.bin)||a.dirs.some(dir=>existsSync(dir))).map(a=>a.id);
+const found=a=>Boolean(a.bin&&onPath(a.bin))||a.dirs.some(dir=>existsSync(dir));
+export const detected=()=>agents.filter(found).map(a=>a.id);
+// No agent found here reads a Caveman skill, whoever installed it.
+export const noSkills=()=>!agents.filter(found).some(a=>skills.some(id=>existsSync(join(a.skills,id,'SKILL.md'))));
 
 // An entry is cvm's when it runs `cvm mcp`; caveman v4's `caveman cloud
 // mcp-serve` entry of the same name is replaced; anything else is someone else's.
@@ -202,9 +227,82 @@ function writeText(path,text){
  mkdirSync(dirname(path),{recursive:true});
  const tmp=`${path}.${randomUUID()}.tmp`;writeFileSync(tmp,text,{mode,flag:'wx'});renameSync(tmp,path);
 }
-// Windows runs the agents' .cmd shims through a shell, which splits on spaces.
-export const quoted=args=>win?args.map(arg=>/[\s"]/.test(arg)?`"${arg.replaceAll('"','""')}"`:arg):args;
-const run=(bin,args)=>execFileSync(bin,quoted(args),{stdio:['ignore','pipe','pipe'],timeout:20000,shell:win});
+// Resolve a Windows binary directly (.exe) or resolve npm/pnpm/yarn `.cmd`
+// shims to `process.execPath` + their underlying `.js`/`.mjs`/`.cjs` script
+// so we can always run with `shell: false` (never cmd.exe).
+const WIN_META=/[\r\n\0&|<>^%!"]/;
+export const quoted=(args,isWin=win)=>{
+ if(!isWin)return args;
+ for(const arg of args){
+  if(WIN_META.test(String(arg)))throw new Error('refusing unsafe shell metacharacter in argument');
+ }
+ return args;
+};
+export function parseWinCmdShim(cmdPath,{exists=existsSync,read=readFileSync}={}){
+ let content;
+ try{content=read(cmdPath,'utf8');}catch{return null;}
+ const quotedMatch=/["=]%(?:~)?dp0%[\\/]?([^"\r\n%]+?\.(?:[cm]?js))"/i.exec(content);
+ const bareMatch=!quotedMatch&&/%(?:~)?dp0%[\\/]?([^"\s\r\n%]+?\.(?:[cm]?js))(?=\s|$)/i.exec(content);
+ const rel=(quotedMatch??bareMatch)?.[1];
+ if(!rel)return null;
+ const normRel=rel.replace(/\\/g,'/');
+ const normBase=dirname(cmdPath.replace(/\\/g,'/'));
+ const candidate=resolve(normBase,normRel);
+ if(exists(candidate))return candidate;
+ const direct=`${normBase}/${normRel}`.replace(/\/+/g,'/');
+ if(exists(direct))return direct;
+ return null;
+}
+export function resolveWinExec(bin,args,{platform=process.platform,envObj=process.env,exists=existsSync,read=readFileSync,execPath=process.execPath}={}){
+ if(platform!=='win32')return [bin,args];
+ const norm=p=>String(p).replace(/\\/g,'/');
+ const joinPath=(dir,...parts)=>`${norm(dir).replace(/\/+$/,'')}/${parts.join('/')}`;
+ const resolveCmdFile=(cmdPath,binName)=>{
+  const script=parseWinCmdShim(cmdPath,{exists,read});
+  if(script)return [execPath,[script,...args]];
+  const siblingExe=cmdPath.replace(/\.(?:cmd|bat)$/i,'.exe');
+  if(siblingExe!==cmdPath&&exists(siblingExe))return [siblingExe,args];
+  const lower=String(binName??basename(norm(cmdPath)).replace(/\.(?:cmd|bat)$/i,'')).toLowerCase();
+  if(lower==='npm'||lower==='npx'){
+   const cli=joinPath(dirname(norm(cmdPath)),'node_modules','npm','bin',lower==='npm'?'npm-cli.js':'npx-cli.js');
+   if(exists(cli))return [execPath,[cli,...args]];
+  }
+  if(lower==='cvm'){
+   const cvmEntry=joinPath(dirname(norm(cmdPath)),'node_modules','@caveman-ai','cloud','bin','cvm.mjs');
+   if(exists(cvmEntry))return [execPath,[cvmEntry,...args]];
+  }
+  throw new Error(`Cannot safely execute Windows batch shim "${bin}" without a Node entrypoint or .exe binary.`);
+ };
+ // Explicit file path (absolute or relative with path separator).
+ if(/\.[cm]?js$/i.test(bin)&&exists(bin))return [execPath,[bin,...args]];
+ if(/\.exe$/i.test(bin)&&exists(bin))return [bin,args];
+ if(/\.(?:cmd|bat)$/i.test(bin)&&exists(bin))return resolveCmdFile(bin);
+ if(/[\\/]/.test(bin)){
+  if(exists(bin+'.exe'))return [bin+'.exe',args];
+  if(exists(bin+'.cmd'))return resolveCmdFile(bin+'.cmd');
+  if(exists(bin+'.bat'))return resolveCmdFile(bin+'.bat');
+ }
+ const dirs=(envObj.PATH??'').split(';').filter(Boolean);
+ const lowerBin=bin.toLowerCase();
+ for(const dir of dirs){
+  const exe=joinPath(dir,lowerBin.endsWith('.exe')?bin:bin+'.exe');
+  if(exists(exe))return [exe,args];
+  const cmd=joinPath(dir,lowerBin.endsWith('.cmd')?bin:bin+'.cmd');
+  if(exists(cmd))return resolveCmdFile(cmd,bin);
+  const bat=joinPath(dir,lowerBin.endsWith('.bat')?bin:bin+'.bat');
+  if(exists(bat))return resolveCmdFile(bat,bin);
+ }
+ if(lowerBin==='npm'||lowerBin==='npx'){
+  const cli=joinPath(dirname(norm(execPath)),'node_modules','npm','bin',lowerBin==='npm'?'npm-cli.js':'npx-cli.js');
+  if(exists(cli))return [execPath,[cli,...args]];
+ }
+ quoted([bin,...args],true);
+ return [bin,args];
+}
+const run=(bin,args)=>{
+ const [cmd,cmdArgs]=resolveWinExec(bin,args);
+ return execFileSync(cmd,cmdArgs,{stdio:['ignore','pipe','pipe'],timeout:20000,shell:false});
+};
 
 const why=error=>String(error.stderr||error.message).trim().split('\n')[0].slice(0,160);
 // The config without cvm's entry. The exact text cvm inserted comes out only

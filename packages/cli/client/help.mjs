@@ -75,7 +75,7 @@ export function renderTopHelp(help,host=[]){
  const max=width(),has=id=>host.some(command=>command.id===id);
  const row=(left,right)=>`  ${left.padEnd(30)}${right}`;
  return [
-  'cvm, the Caveman Cloud CLI: evals, observability and Autopilot for the agents you build.','',
+  'cvm, the Caveman Cloud CLI: evals, observability and hosted agents for the agents you build.','',
   'Start',
   ...(has('setup')?[row('cvm setup','connect your coding agents: sign-in, project, skill, MCP')]:[]),
   ...(has('login')?[row('cvm login | cvm logout','sign in with the browser, or sign out')]:[row('cvm auth status','who this credential signs in as')]),
