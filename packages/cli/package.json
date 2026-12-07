@@ -32,6 +32,7 @@
     "bin/sessions.mjs",
     "bin/agent-dev.mjs",
     "bin/rooms.mjs",
+    "bin/stack.mjs",
     "bin/platform2027.mjs",
     "dist/cloud-client.mjs",
     "dist/cloud-mcp.mjs",
