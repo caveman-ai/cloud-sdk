@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "contract_sha256": "1e9f0d32f45915c19260178877154273f560396ccbc8caf213ec1449782cecd0",
+  "contract_sha256": "f665f71ec52132dc0aad0ac642bbb204cf6d324ceeb915ec40bf20546f2f90a4",
   "operations": [
     {
       "id": "artifacts.list",
@@ -12716,6 +12716,12 @@
                     },
                     "same_family_judge": {
                       "type": "boolean"
+                    },
+                    "gate_decision": {
+                      "type": "string"
+                    },
+                    "gate_decided_by": {
+                      "type": "string"
                     }
                   },
                   "required": []
@@ -12776,7 +12782,7 @@
         ],
         "body_inputs": []
       },
-      "contract_sha256": "4b0bddefebcf8ac60ed9c863741529110f3f9edfa572fcc3b15e5de79cf872b4"
+      "contract_sha256": "b01ed5cacf36143b553fae72ce7e8235a887b9a10113d73577e256617eae9ed6"
     },
     {
       "id": "inbox.emit",
@@ -13130,6 +13136,12 @@
               },
               "same_family_judge": {
                 "type": "boolean"
+              },
+              "gate_decision": {
+                "type": "string"
+              },
+              "gate_decided_by": {
+                "type": "string"
               }
             },
             "required": []
@@ -13183,7 +13195,7 @@
         ],
         "body_project": true
       },
-      "contract_sha256": "82a71000ba5d37791032b8ec724fd4d6b11fa92e749517ff7b4c714bbae1321a"
+      "contract_sha256": "886df924fcf419832641f3310502c05ff7a211d84ae18ebf50aa8944d831fd68"
     },
     {
       "id": "inbox.get",
@@ -13493,6 +13505,12 @@
               },
               "same_family_judge": {
                 "type": "boolean"
+              },
+              "gate_decision": {
+                "type": "string"
+              },
+              "gate_decided_by": {
+                "type": "string"
               }
             },
             "required": []
@@ -13532,7 +13550,7 @@
         "query_inputs": [],
         "body_inputs": []
       },
-      "contract_sha256": "3c013fb502349967bd801aeb01139610050505cd82a88d9d9edd0d34abb29d80"
+      "contract_sha256": "e89b68e8160c10f17a00a3d42a143ee4da767775f6b4c4fd0a40d233f1fe9d81"
     },
     {
       "id": "inbox.act",
@@ -13848,6 +13866,12 @@
               },
               "same_family_judge": {
                 "type": "boolean"
+              },
+              "gate_decision": {
+                "type": "string"
+              },
+              "gate_decided_by": {
+                "type": "string"
               }
             },
             "required": []
@@ -13888,7 +13912,7 @@
         "query_inputs": [],
         "body_inputs": []
       },
-      "contract_sha256": "d6bdc51b4e82cd175b8d2fffe21196052f02f489af4cf1a73845e82ce5a7ced7"
+      "contract_sha256": "8de16b00ef1c9f52fa97efecbda904ddfb16d1c2a2386405c75456aaac1977e7"
     },
     {
       "id": "inbox.summary",

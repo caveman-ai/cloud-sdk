@@ -63,6 +63,20 @@ test('one agent file builds alone, as AGENT.md, named by its file',async t=>{
  schemaValid(b.manifest);
 });
 
+test('secrets in AGENT.md names what the agent\'s commands read, and a bad or repeated name is refused by its line',async t=>{
+ assert.deepEqual(agentFields('---\nsecrets: [STRIPE_API_KEY, SLACK_BOT_TOKEN]\n---\n').secrets,['STRIPE_API_KEY','SLACK_BOT_TOKEN']);
+ assert.deepEqual(agentFields('---\nsecrets:\n  - STRIPE_API_KEY\n---\n').secrets,['STRIPE_API_KEY']);
+ for(const [text,pattern] of [
+  ['---\nsecrets: STRIPE_API_KEY\n---\n',/line 2: secrets must be a list of names/],
+  ['---\nsecrets: [stripe_key]\n---\n',/the secret "stripe_key" must be 1 to 64 capital letters/],
+  ['---\nsecrets:\n  - A_KEY\n  - A_KEY\n---\n',/line 4: the secret A_KEY is listed twice/],
+ ])assert.throws(()=>agentFields(text),error=>error.exitCode===2&&pattern.test(error.message),text);
+ const dir=await folder(t,{'AGENT.md':'---\nname: billing\nsecrets: [STRIPE_API_KEY]\n---\nCharge it.\n'});
+ const b=build(locate(dir));
+ assert.deepEqual(b.manifest.secrets,['STRIPE_API_KEY']);
+ schemaValid(b.manifest);
+});
+
 test('a folder with a skill, a subagent and an eval builds every included file, sorted bytewise, and lists the rest',async t=>{
  const dir=await folder(t,triage);
  const b=build(locate(dir));
@@ -379,4 +393,46 @@ test('help answers without a sign-in or a request',async t=>{
  const family=await run(['agent','--help','--format','json'],dir);
  assert.ok(JSON.parse(family.stdout).verbs.some(v=>v.verb==='build'));
  assert.ok(relative(dir,bin).length>0);
+});
+
+test('per-tool gate policies and top-level sensors are preserved and validated against the build schema',async t=>{
+ const agentMd=`---
+name: billing-desk
+description: Billing desk with gated refund tool and webhook sensor
+engine: caveman
+computer: none
+tools: [{"type":"custom","name":"issue_refund","description":"Refund invoice","input_schema":{"type":"object","properties":{"amount":{"type":"number"}}},"gate":{"action":"stripe.refund","risk":"critical","summary":"Refund invoice"}}]
+sensors: [{"name":"stripe-dispute","kind":"webhook","filter":"type == 'charge.dispute.created'","match":{"eventType":"charge.dispute.created"}}]
+---
+Refund with approval.
+`;
+ const dir=await folder(t,{'AGENT.md':agentMd});
+ const b=build(locate(dir));
+ schemaValid(b.manifest);
+ assert.deepEqual(b.manifest.tools[0].gate,{action:'stripe.refund',risk:'critical',summary:'Refund invoice'});
+ assert.deepEqual(b.manifest.sensors,[{name:'stripe-dispute',kind:'webhook',filter:"type == 'charge.dispute.created'",match:{eventType:'charge.dispute.created'}}]);
+
+ // Invalid gate / sensor must fail closed (never silently dropped).
+ for(const [text,pattern] of [
+  ['---\nname: x\ntools: [{"type":"custom","name":"t","description":"d","input_schema":{"type":"object"},"gate":{"risk":"extreme"}}]\n---\nx\n',/gate\.risk must be low, medium, high or critical/],
+  ['---\nname: x\ntools: [{"type":"custom","name":"t","description":"d","input_schema":{"type":"object"},"gate":{"unknown":true}}]\n---\nx\n',/gate takes action, risk and summary/],
+  ['---\nname: x\nsensors: [{"name":"s1","kind":"bogus"}]\n---\nx\n',/sensor s1's kind must be one of/],
+  ['---\nname: x\nsensors: [{"name":"s1","kind":"webhook"},{"name":"s1","kind":"github"}]\n---\nx\n',/sensor s1 is listed twice/],
+ ])assert.throws(()=>agentFields(text),error=>error.exitCode===2&&error.code==='cave_usage'&&pattern.test(error.message),text);
+});
+
+test('subagents deduplicate folder subagents named in frontmatter and never emit bare strings',async t=>{
+ const dir=await folder(t,{
+  'AGENT.md':'---\nname: lead\nsubagents:\n  - reviewer\n  - name: escalation\n    deployment: billing-escalation\n---\nCoordinate.\n',
+  'agents/reviewer/AGENT.md':'---\nname: reviewer\n---\nReview diffs.\n',
+ });
+ const b=build(locate(dir));
+ schemaValid(b.manifest);
+ assert.deepEqual(b.manifest.subagents,[
+  {name:'reviewer',path:'agents/reviewer/AGENT.md'},
+  {name:'escalation',deployment:'billing-escalation'},
+ ]);
+
+ // Dangling frontmatter string subagent fails closed.
+ await refused(t,{'AGENT.md':'---\nname: lead\nsubagents: [missing]\n---\nCoordinate.\n'},/without agents\/missing\/AGENT\.md/);
 });

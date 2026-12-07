@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {parseArgs} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
-import {CloudClient,CloudError,inertJSON} from '../dist/cloud-client.mjs';
+import {CloudClient,CloudError,inertJSON,resolveCloudContext} from '../dist/cloud-client.mjs';
 import {build,buildFiles,locate,size,summaryLine,formatOf,placeholders} from './agent-build.mjs';
 
 const DEPLOYMENT=/^[a-z0-9][a-z0-9-]{0,62}$/,UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -63,7 +63,7 @@ async function command(argv,{options,usage:line,summary,what},body){
 }
 const client=async(context,timeout=30000)=>new CloudClient({...await context(),timeout});
 // Pads columns two spaces apart.
-const table=rows=>{
+export const table=rows=>{
  const widths=rows.reduce((w,row)=>row.map((cell,i)=>Math.max(w[i]??0,String(cell).length)),[]);
  return rows.map(row=>row.map((cell,i)=>i===row.length-1?String(cell):String(cell).padEnd(widths[i])).join('  ').trimEnd()).join('\n')+'\n';
 };
@@ -395,7 +395,7 @@ export function run(argv,{context}){
    if(positionals.length||values['no-follow']||values.subject)throw usage(`--session follows a session already started: it takes no deployment, task, --subject or --no-follow. Use ${runUsage}.`);
    if(!UUID.test(values.session))throw usage('--session is a session id.');
    id=values.session;
-   api=await client(context);
+   api=await client(()=>resolveCloudContext(context));
    if(format==='table')process.stdout.write(`session  ${id}\n`);
   }else{
    const [name,...words]=positionals;
@@ -404,8 +404,8 @@ export function run(argv,{context}){
    const task=words.join(' ').trim();
    if(!task)throw usage(`Give the task after the deployment: cvm run ${name} "…"`);
    const subject=subjectOf(values.subject);
-   api=await client(context);
-   started=await api.request(`/api/v1/code/deployments/${enc(name)}/sessions`,{body:{request_id:randomUUID(),task,...(subject?{subject}:{})}});
+   api=await client(()=>resolveCloudContext(context));
+   started=await api.request(`/api/v1/code/deployments/${enc(name)}/sessions`,{body:{request_id:randomUUID(),task,...(api.projectId?{gateway_project_id:api.projectId}:{}),...(subject?{subject}:{})}});
    if(typeof started?.id!=='string'||!UUID.test(started.id))throw own('cave_invalid_response','Caveman Cloud answered without a session id.',6);
    id=started.id;
    if(values['no-follow']){

@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {startFake,wire} from '../../sdk-ts/tests/sandbox-fake.mjs';
-import {verbs} from '../bin/sandbox.mjs';
+import {collectWorkspaceFiles,verbs} from '../bin/sandbox.mjs';
 
 const bin=fileURLToPath(new URL('../bin/cvm.mjs',import.meta.url));
 const key='cave_live_wire';
@@ -250,7 +250,7 @@ test('cvm login refused a sandbox, on a create and on a command, says plainly to
  const refusal={error:{type:'cave_gateway_error',code:'cave_code_computer_device_login_forbidden',message:'A device sign-in (cvm login) cannot make or enter a sandbox. Use an organization\'s code:run key (cave_live_..., made under Settings > Service accounts), or the console on the web.'}};
  wire.refusals.device_login={status:403,content_type:'application/json',body:JSON.stringify(refusal)+'\n'};
  const {fake,run}=await cvm(t,{key:'device-token',rest:(req,res)=>res.writeHead(403,{'content-type':'application/json'}).end(JSON.stringify(refusal))});
- const said='cvm login cannot make or enter a sandbox. Set CAVE_TOKEN to an organization\'s code:run key (cave_live_...), made under Settings > Service accounts.';
+ const said='cvm login cannot call sandbox routes directly. Run `cvm key quick` to bootstrap a personal code:run key, `cvm signup --email you@co.com --accept-terms` for headless signup, or set CAVE_TOKEN=cave_live_....';
  let r=await run(['sandbox','create','--no-wait','--format','table'],{env:{CAVE_TOKEN:'device-token'}});
  assert.equal(r.code,3);
  assert.equal(r.stdout,`failed   cave_code_computer_device_login_forbidden: ${said}\n`);
@@ -468,7 +468,7 @@ test('the snapshot verbs: json, a fork that waits until it runs, a take that fai
  r=await run(['sandbox','snapshots',box,'--format','table']);
  assert.equal(r.stdout,`No snapshots of ${box} yet. Take one with: cvm sandbox snapshot ${box}\n`);
  const sent=fake.state.seen.length;
- for(const [args,said] of [[['restore',box],/Use cvm sandbox restore SANDBOX SNAPSHOT/],[['restore',box,'not-an-id'],/A snapshot is named by its id/],[['fork','nope',snap.id],/A sandbox is named by its id/],
+ for(const [args,said] of [[['restore',box],/Use cvm sandbox restore SANDBOX SNAPSHOT/],[['restore',box,'not-an-id'],/A snapshot is named by its id/],[['fork','bad/name',snap.id],/A sandbox is named by its id/],
   [['fork',box,snap.id,'--size','huge'],/--size is <cores>cpu-<gigabytes>gb/],[['snapshot',box,'--name','a\x01b'],/--name is at most 200 characters/],[['snapshots',box,snap.id],/Use cvm sandbox snapshots SANDBOX/],
   [['snapshot',box,'--yes'],/Unknown option '--yes'/]]){
   r=await run(['sandbox',...args,'--format','table']);
@@ -580,4 +580,172 @@ test('the quickstart\'s snippets are the end-to-end tests\' own', async () => {
  const lines=[...(await part('packages/cli/tests/sandbox.e2e.mjs','cli')).matchAll(/^ *(['"])(cvm .*)\1,$/gm)].map(m=>m[2]);
  assert.equal(lines.length,3);
  assert.equal(snippet('cli'),lines.join('\n'));
+});
+
+test('sandbox up workspace sync skips custom --env paths, .gitignore entries (including character classes), and known secret files', async t => {
+ const dir=await mkdtemp(join(tmpdir(),'cvm-sync-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ await mkdir(join(dir,'config'),{recursive:true});
+ await mkdir(join(dir,'ignored-dir'),{recursive:true});
+ await mkdir(join(dir,'src'),{recursive:true});
+ await writeFile(join(dir,'.gitignore'),'*.log\nignored-dir/\n!keep.log\ncreds-[0-9].json\ntoken_[!0-9].txt\n[a-c]-secret.txt\n');
+ await writeFile(join(dir,'app.log'),'secret-log');
+ await writeFile(join(dir,'keep.log'),'ok');
+ await writeFile(join(dir,'ignored-dir','hidden.txt'),'nope');
+ await writeFile(join(dir,'creds-7.json'),'{"secret":true}');
+ await writeFile(join(dir,'creds-x.json'),'{"ok":true}');
+ await writeFile(join(dir,'token_A.txt'),'secret-alpha');
+ await writeFile(join(dir,'token_5.txt'),'numeric-ok');
+ await writeFile(join(dir,'b-secret.txt'),'secret-b');
+ await writeFile(join(dir,'d-secret.txt'),'ok-d');
+ await writeFile(join(dir,'config','prod.secrets'),'OPENAI_API_KEY=sk-live-do-not-upload\n');
+ await writeFile(join(dir,'.npmrc'),'//registry.npmjs.org/:_authToken=secret\n');
+ await writeFile(join(dir,'.dev.vars'),'SECRET=1\n');
+ await writeFile(join(dir,'cert.pem'),'PRIVATE KEY');
+ await writeFile(join(dir,'tls.key'),'PRIVATE KEY');
+ await writeFile(join(dir,'id_rsa'),'SSH KEY');
+ await writeFile(join(dir,'id_ed25519'),'SSH KEY');
+ await writeFile(join(dir,'src','index.js'),'console.log(1)\n');
+
+ const synced=collectWorkspaceFiles(dir,{excludePaths:[join(dir,'config','prod.secrets')]});
+ const rels=synced.map(f=>f.rel).sort();
+ assert.deepEqual(rels,['.gitignore','creds-x.json','d-secret.txt','keep.log','src/index.js','token_5.txt']);
+});
+
+test('sandbox up omits default OCI image unless --image is explicit, preserves internet egress unless --network allowlist is explicit, and hardens credential fetch', async t => {
+ const src=await readFile(new URL('../bin/sandbox.mjs',import.meta.url),'utf8');
+ assert.match(src,/\/credentials`,\{[\s\S]*redirect:'error'[\s\S]*AbortSignal\.timeout\(30000\)/);
+
+ const dir=await mkdtemp(join(tmpdir(),'cvm-up-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ await writeFile(join(dir,'package.json'),JSON.stringify({name:'demo'}));
+ await writeFile(join(dir,'custom.secrets'),'OPENAI_API_KEY=sk-test-brokered-secret\n');
+
+ const bodies=[];
+ const {run}=await cvm(t,{rest:(req,res,body)=>{
+  if(req.method==='POST')bodies.push({url:req.url,body:body?JSON.parse(body):{}});
+  if(req.url.endsWith('/credentials'))return res.writeHead(201,{'content-type':'application/json'}).end(JSON.stringify({id:'cred-1'}));
+  res.writeHead(req.method==='POST'?201:200,{'content-type':'application/json'}).end(JSON.stringify({...wire.rest.create.answer,observed_state:'running',desired_state:'running'}));
+ }});
+
+ const r=await run(['sandbox','up',dir,'--env','custom.secrets','--no-sync','--format','json']);
+ assert.equal(r.code,0,r.stdout+r.stderr);
+ const createCall=bodies.find(b=>b.url==='/api/v1/code/computers');
+ assert.ok(createCall);
+ assert.equal(createCall.body.image,undefined,'must not send default OCI image when image environments may be disabled');
+ assert.equal(createCall.body.network,undefined,'must not silently force network: allowlist');
+ assert.equal(createCall.body.network_policy,undefined);
+ assert.ok(bodies.some(b=>b.url.endsWith('/credentials')&&b.body.name==='OPENAI_API_KEY'));
+
+ const rExplicit=await run(['sandbox','up',dir,'--env','custom.secrets','--image','node:22-bookworm-slim','--network','allowlist','--no-sync','--format','json']);
+ assert.equal(rExplicit.code,0,rExplicit.stdout+rExplicit.stderr);
+ const strictCreate=bodies.filter(b=>b.url==='/api/v1/code/computers').at(-1);
+ assert.equal(strictCreate.body.image,'node:22-bookworm-slim');
+ assert.equal(strictCreate.body.network,'allowlist');
+ assert.deepEqual(strictCreate.body.network_policy.allow_domains,['api.openai.com']);
+});
+
+test('sandbox name resolution resolves unique names, rejects ambiguous/missing names, and snapshot help lists --kind/--codec', async t => {
+ const secondId='01a1f63d-7fd5-782d-9c0e-c5656bcf8099';
+ let computers=[
+  {...wire.rest.get.answer,id,name:'dev-box'},
+  {...wire.rest.get.answer,id:secondId,name:'my dev box'},
+ ];
+ const {run}=await cvm(t,{rest:(req,res)=>{
+  if(req.method==='GET'&&req.url==='/api/v1/code/computers'){
+   return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({computers_api:true,computers,next_cursor:null}));
+  }
+  if(req.method==='GET'&&req.url===`/api/v1/code/computers/${id}`){
+   return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({...wire.rest.get.answer,id,name:'dev-box'}));
+  }
+  if(req.method==='GET'&&req.url===`/api/v1/code/computers/${secondId}`){
+   return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({...wire.rest.get.answer,id:secondId,name:'my dev box'}));
+  }
+  res.writeHead(404,{'content-type':'application/json'}).end(JSON.stringify({error:{code:'cave_not_found',message:'not found'}}));
+ }});
+
+ // Unique name resolves seamlessly for get, exec, and cp (including names with spaces).
+ let r=await run(['sandbox','get','dev-box']);
+ assert.equal(r.code,0,r.stdout+r.stderr);
+ assert.equal(r.json().id,id);
+
+ r=await run(['sandbox','get','my dev box']);
+ assert.equal(r.code,0,r.stdout+r.stderr);
+ assert.equal(r.json().id,secondId);
+
+ r=await run(['sandbox','exec','-w','/tmp','dev-box','--','pwd']);
+ assert.equal(r.code,0,r.stdout+r.stderr);
+
+ r=await run(['sandbox','cp','-','dev-box:/notes.txt'],{stdin:'hello-by-name'});
+ assert.equal(r.code,0,r.stdout+r.stderr);
+ assert.equal(r.json().sandbox,id);
+
+ r=await run(['sandbox','cp','-','my dev box:/notes.txt'],{stdin:'hello-spaced-name'});
+ assert.equal(r.code,0,r.stdout+r.stderr);
+ assert.equal(r.json().sandbox,secondId);
+
+ // Unknown name fails clearly.
+ r=await run(['sandbox','get','missing-box']);
+ assert.equal(r.code,1);
+ assert.equal(r.json().error.code,'cave_not_found');
+
+ // Ambiguous name fails clearly with exit code 2.
+ computers=[
+  {...wire.rest.get.answer,id,name:'dup-box'},
+  {...wire.rest.get.answer,id:secondId,name:'dup-box'},
+ ];
+ r=await run(['sandbox','get','dup-box']);
+ assert.equal(r.code,2);
+ assert.equal(r.json().error.code,'cave_sandbox_ambiguous');
+
+ // Snapshot help documents --kind and --codec.
+ r=await run(['sandbox','snapshot','--help']);
+ assert.equal(r.code,0);
+ assert.match(r.stdout,/--kind disk\|memory/);
+ assert.match(r.stdout,/--codec zstd\|s2\|lz4/);
+});
+
+test('sandbox up destroys newly created sandbox and surfaces error details if credential bind fails', async t => {
+ const dir=await mkdtemp(join(tmpdir(),'cvm-up-fail-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ await writeFile(join(dir,'package.json'),JSON.stringify({name:'demo'}));
+ await writeFile(join(dir,'.env.local'),'OPENAI_API_KEY=sk-secret-never-echo\n');
+
+ const seen=[];
+ const {run}=await cvm(t,{rest:(req,res)=>{
+  seen.push(`${req.method} ${req.url}`);
+  if(req.url.endsWith('/credentials')){
+   return res.writeHead(403,{'content-type':'application/json'}).end(JSON.stringify({error:{code:'cave_broker_forbidden',message:'Credential brokering requires paid plan.'}}));
+  }
+  if(req.method==='DELETE'){
+   return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({id,observed_state:'deleted',desired_state:'deleted'}));
+  }
+  res.writeHead(req.method==='POST'?201:200,{'content-type':'application/json'}).end(JSON.stringify({...wire.rest.create.answer,id,observed_state:'running',desired_state:'running'}));
+ }});
+
+ const r=await run(['sandbox','up',dir,'--no-sync','--format','json']);
+ assert.equal(r.code,3,r.stdout+r.stderr);
+ const err=r.json().error;
+ assert.equal(err.code,'cave_credential_bind_failed');
+ assert.match(err.message,/cave_broker_forbidden/);
+ assert.match(err.message,/Credential brokering requires paid plan/);
+ assert.doesNotMatch(r.stdout+r.stderr,/sk-secret-never-echo/);
+ assert.ok(seen.includes(`DELETE /api/v1/code/computers/${id}`),'newly created sandbox must be deleted on bind failure');
+
+ // Wait failure must NOT auto-destroy the newly created sandbox (it may still be booting).
+ const seenWait=[];
+ const waitHarness=await cvm(t,{rest:(req,res)=>{
+  seenWait.push(`${req.method} ${req.url}`);
+  if(req.method==='POST'&&req.url==='/api/v1/code/computers'){
+   return res.writeHead(201,{'content-type':'application/json'}).end(JSON.stringify({...wire.rest.create.answer,id,observed_state:'starting',desired_state:'running'}));
+  }
+  if(req.method==='GET'&&req.url.startsWith(`/api/v1/code/computers/${id}`)){
+   return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({...wire.rest.get.answer,id,observed_state:'failed',desired_state:'running',observed_reason_code:'out_of_memory',observed_reason:'exceeded memory'}));
+  }
+  res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({ok:true}));
+ }});
+ const rWait=await waitHarness.run(['sandbox','up',dir,'--no-sync','--format','json']);
+ assert.equal(rWait.code,1,rWait.stdout+rWait.stderr);
+ assert.match(rWait.json().error.message,new RegExp(`Created sandbox ${id}`));
+ assert.equal(seenWait.some(s=>s.startsWith('DELETE ')),false,'must not delete sandbox on wait failure');
 });

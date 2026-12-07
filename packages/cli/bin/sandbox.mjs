@@ -10,10 +10,10 @@
 // message.
 import {parseArgs} from 'node:util';
 import {once} from 'node:events';
-import {createReadStream} from 'node:fs';
+import {createReadStream,existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {open,rename,rm,stat} from 'node:fs/promises';
 import {createServer} from 'node:net';
-import {basename,dirname,join} from 'node:path';
+import {basename,dirname,join,resolve} from 'node:path';
 import {CloudError,inertJSON} from '../dist/cloud-client.mjs';
 import {CloudError as SDKError,SandboxCommand,Sandboxes,SandboxError,SandboxExecError,SandboxStateError,SnapshotStateError,sandboxReasons} from '../dist/sandboxes.mjs';
 import {formatOf} from './agent-build.mjs';
@@ -32,7 +32,9 @@ const off=()=>own('cave_sandboxes_off','Sandboxes are switched off on this Cavem
 
 // The verbs, in the order `cvm sandbox` lists them.
 export const verbs=[
- {id:'sandbox.create',usage:'cvm sandbox create [--name NAME] [--size 4cpu-16gb] [--sleep-after 10m|2h|0] [--lifetime 1h] [--network none|internet] [--no-wait]',summary:'Make a sandbox and wait until it runs. It goes to sleep after 10 minutes unused unless --sleep-after says otherwise (0: never); --lifetime deletes it that long after it was made, whatever it is doing (1m to 30d); --network none gives it no network.'},
+ {id:'sandbox.init',usage:'cvm sandbox init [DIR] [--env FILE]... [--target auto|cloud|mac] [--write]',summary:'Zero-port auto-setup: detects your repo stack, Apple/macOS vs Linux target, pre-warmed BuildSpec, and zero-secret-in-VM .env broker bindings. Writes .caveman/sandbox.toml with --write (never writes secrets).'},
+ {id:'sandbox.up',usage:'cvm sandbox up [DIR] [--env FILE]... [--desktop] [--browser] [--target auto|cloud|mac] [--size SIZE] [--image REF] [--network none|internet|allowlist] [--no-sync] [--no-wait]',summary:'One-command launch: auto-detects this repo + .env.local, creates a Cloud or Mac sandbox, binds brokered credentials onto the host egress proxy (0 secrets in VM), and syncs workspace files into /workspace.'},
+ {id:'sandbox.create',usage:'cvm sandbox create [--name NAME] [--size 4cpu-16gb] [--package standard|browser|desktop|agent_box] [--target auto|cloud|mac] [--compute-class standard|performance|nested] [--region us-east|eu-central] [--nested-kvm] [--auto-snapshot 60s|5m|0] [--auto-snapshot-keep 5] [--sleep-after 10m|2h|0] [--pause-after 5s|30s|0] [--lifetime 1h] [--network none|internet|allowlist] [--egress-allow HOST]... [--egress-deny HOST]... [--end-user ID] [--wake-on-http] [--no-wait]',summary:'Make a sandbox and wait until it runs. Supports opt-in packages (standard, browser, desktop, agent_box), hybrid --target cloud|mac|auto routing, bare-metal compute classes & multi-region routing, --nested-kvm (/dev/kvm + Docker), rolling --auto-snapshot, 5s idle pause (--pause-after), allowlist/denylist egress policies, B2B2C --end-user scoping, and --wake-on-http.'},
  {id:'sandbox.list',usage:'cvm sandbox list [--mine]',summary:'The sandboxes your key made, newest first. Signed in as a person, --mine keeps the ones you made.'},
  {id:'sandbox.get',usage:'cvm sandbox get SANDBOX',summary:'One sandbox: whether it runs, sleeps or failed, and its size.'},
  {id:'sandbox.exec',usage:'cvm sandbox exec [-i] [-t] [-e KEY=VALUE]... [-w DIR] [-u USER] SANDBOX -- COMMAND [ARG...]',summary:'Run a command in a running sandbox, its output streamed here; cvm exits with the command\'s exit code. -i sends this terminal\'s input, -t gives the command a terminal of this one\'s size, -e sets its environment, -w its folder, -u its user. Ctrl-C sends it INT; a second ends it.'},
@@ -43,7 +45,7 @@ export const verbs=[
  {id:'sandbox.sleep',usage:'cvm sandbox sleep SANDBOX [--wait]',summary:'Put a sandbox to sleep: it stops running and keeps its disk.'},
  {id:'sandbox.resume',usage:'cvm sandbox resume SANDBOX [--no-wait]',summary:'Wake a sleeping sandbox and wait until it runs.'},
  {id:'sandbox.delete',usage:'cvm sandbox delete SANDBOX --yes',summary:'Delete a sandbox and its disk, for good; any command running in it ends.'},
- {id:'sandbox.snapshot',usage:'cvm sandbox snapshot SANDBOX [--name NAME] [--no-wait]',summary:'Take a snapshot of a sandbox\'s disk and wait until it is ready. Only the key whose service account made the sandbox sees it.'},
+ {id:'sandbox.snapshot',usage:'cvm sandbox snapshot SANDBOX [--name NAME] [--kind disk|memory] [--codec zstd|s2|lz4] [--no-wait]',summary:'Take a snapshot of a sandbox\'s disk (or live memory) and wait until it is ready. Only the key whose service account made the sandbox sees it.'},
  {id:'sandbox.snapshots',usage:'cvm sandbox snapshots SANDBOX',summary:'A sandbox\'s snapshots, newest first: each one\'s state, name, and when it was asked for and taken.'},
  {id:'sandbox.restore',usage:'cvm sandbox restore SANDBOX SNAPSHOT [--no-wait]',summary:'Put a running sandbox back on one of its snapshots: its commands end and it starts again on the snapshot\'s disk. Waits until it is restored.'},
  {id:'sandbox.fork',usage:'cvm sandbox fork SANDBOX SNAPSHOT [--name NAME] [--size 4cpu-16gb] [--sleep-after 10m|2h|0] [--no-wait]',summary:'Make a new sandbox from a snapshot\'s disk and wait until it runs. It runs at the snapshot\'s size unless --size says otherwise.'},
@@ -70,7 +72,7 @@ export function failure(error,id){
  };
  // What cvm says in place of the API's own words, where it knows what to do here.
  const instead={
-  cave_code_computer_device_login_forbidden:'cvm login cannot make or enter a sandbox. Set CAVE_TOKEN to an organization\'s code:run key (cave_live_...), made under Settings > Service accounts.',
+  cave_code_computer_device_login_forbidden:'cvm login cannot call sandbox routes directly. Run `cvm key quick` to bootstrap a personal code:run key, `cvm signup --email you@co.com --accept-terms` for headless signup, or set CAVE_TOKEN=cave_live_....',
  };
  if(error instanceof SandboxStateError)return new CloudError('cave_sandbox_state',one(error.message),1);
  if(error instanceof SnapshotStateError)return new CloudError('cave_snapshot_state',one(error.message),1);
@@ -128,6 +130,13 @@ function statusTable(s){
  return head+table(rows)+`\nnew sandbox to its first command: ${one(c.state??'unknown')}, p95 ${ms(c.p95_ms)} (objective ${ms(c.threshold_ms)}); counted over the last ${Math.round((s.window_seconds??3600)/60)} minutes\n`;
 }
 const rowsOf=s=>[['sandbox',one(s.id)],['name',one(s.name)||'-'],['state',stateOf(s)],['size',sizeOf(s)],
+ ...(s.package?[['package',one(s.package)]]:[]),
+ ...(s.compute_class&&s.compute_class!=='standard'?[['compute class',one(s.compute_class)]]:[]),
+ ...(s.region?[['region',one(s.region)]]:[]),
+ ...(s.nested_kvm?[['nested kvm','yes']]:[]),
+ ...(s.auto_snapshot_interval_seconds>0?[['auto snapshot',`every ${duration(s.auto_snapshot_interval_seconds)} (keep ${s.auto_snapshot_keep??5})`]]:[]),
+ ...(s.end_user_id?[['end user',one(s.end_user_id)]]:[]),
+ ...(s.wake_on_http?[['wake on http','yes']]:[]),
  ...(s.sleep_after_seconds!==undefined?[['sleeps after',s.sleep_after_seconds===0?'never':duration(s.sleep_after_seconds)+' unused']]:[]),
  ...(s.idle?.pause_after_seconds>0?[['pauses after',duration(s.idle.pause_after_seconds)+' idle']]:[]),
  ...(s.network!==undefined?[['network',one(s.network)]]:[]),
@@ -157,11 +166,28 @@ function portTTL(text){
  if(!Number.isSafeInteger(seconds)||seconds<60||seconds>86400)throw usage('--ttl is a time from 1m to 24h: 90s, 10m, 2h.');
  return seconds;
 }
-const sandboxID=(value,line)=>{
+const isValidSandboxName=value=>typeof value==='string'&&value.length>=1&&value.length<=200&&value.trim().length>0&&!/[\x00-\x1f\x7f/\\:]/.test(value);
+const sandboxRef=(value,line)=>{
  if(value===undefined)throw usage(`Name the sandbox. Use ${line}.`);
- if(!UUID.test(value))throw usage('A sandbox is named by its id, such as 01a1f5db-671c-7622-93b8-9ed320c07da7 (cvm sandbox list shows them).');
- return value.toLowerCase();
+ if(UUID.test(value))return {id:value.toLowerCase()};
+ if(!isValidSandboxName(value))throw usage('A sandbox is named by its id, such as 01a1f5db-671c-7622-93b8-9ed320c07da7, or its name (cvm sandbox list shows them).');
+ return {name:value};
 };
+async function resolveSandboxID(sandboxes,ref){
+ if(ref.id)return ref.id;
+ let page=await sandboxes.list();
+ const all=[...page.computers??[]];
+ for(const seen=new Set();page.next_cursor&&!seen.has(page.next_cursor);){
+  seen.add(page.next_cursor);
+  page=await sandboxes.list({cursor:page.next_cursor});
+  all.push(...page.computers??[]);
+ }
+ if(page.computers_api!==true)throw off();
+ const matches=all.filter(c=>c?.name===ref.name&&c.observed_state!=='deleted'&&c.desired_state!=='deleted');
+ if(matches.length===1)return matches[0].id.toLowerCase();
+ if(matches.length>1)throw own('cave_sandbox_ambiguous',`Multiple sandboxes are named ${one(ref.name)} (${matches.map(m=>one(m.id)).join(', ')}). Pass its id from cvm sandbox list.`,2);
+ throw own('cave_not_found',`No sandbox named ${one(ref.name)}. Run cvm sandbox list to see your sandboxes.`,1);
+}
 
 const snapshotID=(value,line)=>{
  if(value===undefined)throw usage(`Name the snapshot. Use ${line}.`);
@@ -195,10 +221,17 @@ const sandboxPath=path=>{
  if(path.length>4096||path.includes('\0'))throw usage('A path in a sandbox is at most 4096 bytes, with no NUL.');
  return path;
 };
-// SANDBOX:/PATH, the sandbox's side of a cp; anything else is a file here.
+// SANDBOX:/PATH, the sandbox's side of a cp (UUID or unique sandbox name); anything else is a file here.
 const remoteOf=text=>{
- const m=/^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):(.*)$/is.exec(text);
- return m?{id:m[1].toLowerCase(),path:sandboxPath(m[2])}:undefined;
+ const uuidMatch=/^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):(.*)$/is.exec(text);
+ if(uuidMatch)return {ref:{id:uuidMatch[1].toLowerCase()},path:sandboxPath(uuidMatch[2])};
+ // Require at least 2 chars before ':/' so Windows drive paths (C:\...) and local paths are never mistaken for sandbox names.
+ const idx=text.indexOf(':/');
+ if(idx>=2&&idx<=200){
+  const name=text.slice(0,idx);
+  if(isValidSandboxName(name))return {ref:{name},path:sandboxPath(text.slice(idx+1))};
+ }
+ return undefined;
 };
 // A file's type and permission bits as ls -l writes them: drwxr-xr-x.
 const modeOf=f=>({dir:'d',symlink:'l',file:'-'}[f.type]??'?')+[6,3,0].map(shift=>{const bits=(f.mode>>shift)&7;return (bits&4?'r':'-')+(bits&2?'w':'-')+(bits&1?'x':'-');}).join('');
@@ -218,7 +251,7 @@ async function client(context,relay){
 
 function help(format){
  if(format==='table'){
-  process.stdout.write('cvm sandbox: sandboxes, computers in Caveman Cloud you run commands in from here.\nSign in with an organization\'s code:run key: CAVE_TOKEN=cave_live_...\n\n'+table(verbs.map(v=>[v.usage,v.summary]))+`\nEvery verb takes ${common}. A sandbox is named by its id.\n`);
+  process.stdout.write('cvm sandbox: sandboxes, computers in Caveman Cloud you run commands in from here.\nSign in with an organization\'s code:run key: CAVE_TOKEN=cave_live_...\n\n'+table(verbs.map(v=>[v.usage,v.summary]))+`\nEvery verb takes ${common}. A sandbox is named by its id or unique name.\n`);
  }else process.stdout.write(inertJSON({usage:`cvm sandbox ${verbNames}`,summary:'Sandboxes: computers in Caveman Cloud you run commands in from here, with an organization\'s code:run key (CAVE_TOKEN).',commands:verbs})+'\n');
  return 0;
 }
@@ -246,8 +279,279 @@ const snapshotVerbs={
  'snapshot-delete':(sandboxes,id,snap)=>sandboxes.deleteSnapshot(id,snap),
 };
 
+// Zero-port local repo inspection for `cvm sandbox init` and `cvm sandbox up`.
+const KNOWN_BROKERS={
+ OPENAI_API_KEY:{hosts:['api.openai.com'],header:'Authorization'},
+ ANTHROPIC_API_KEY:{hosts:['api.anthropic.com'],header:'x-api-key'},
+ GEMINI_API_KEY:{hosts:['generativelanguage.googleapis.com'],header:'x-goog-api-key'},
+ STRIPE_SECRET_KEY:{hosts:['api.stripe.com'],header:'Authorization'},
+ GITHUB_TOKEN:{hosts:['api.github.com','github.com'],header:'Authorization'},
+ GH_TOKEN:{hosts:['api.github.com','github.com'],header:'Authorization'},
+ SLACK_BOT_TOKEN:{hosts:['slack.com'],header:'Authorization'},
+ SUPABASE_SERVICE_ROLE_KEY:{hosts:['*.supabase.co'],header:'apikey'},
+ RESEND_API_KEY:{hosts:['api.resend.com'],header:'Authorization'},
+ ELEVENLABS_API_KEY:{hosts:['api.elevenlabs.io'],header:'xi-api-key'},
+ LINEAR_API_KEY:{hosts:['api.linear.app'],header:'Authorization'},
+ CLOUDFLARE_API_TOKEN:{hosts:['api.cloudflare.com'],header:'Authorization'},
+};
+const SECRET_RE=/(?:^|_)(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|AUTH|PRIVATE|WEBHOOK|DSN|DATABASE_URL)(?:$|_)/i;
+function detectLocalProject(dir,{envFiles=['.env','.env.local','.env.development'],target='auto'}={}){
+ const root=resolve(dir||'.');
+ const name=basename(root).toLowerCase().replace(/[^a-z0-9-]+/g,'-').replace(/^-|-$/g,'')||'sandbox';
+ const entries=existsSync(root)?readdirSync(root):[];
+ const set=new Set(entries);
+ const detectedFiles=[];
+ const resolvedEnvPaths=[];
+ const mergedEnv={};
+ for(const rel of envFiles){
+  const full=resolve(root,rel);
+  resolvedEnvPaths.push(full);
+  if(!existsSync(full))continue;
+  detectedFiles.push(rel);
+  for(const raw of readFileSync(full,'utf8').split(/\r?\n/)){
+   const t=raw.trim();if(!t||t.startsWith('#'))continue;
+   const s=t.startsWith('export ')?t.slice(7).trim():t;
+   const eq=s.indexOf('=');if(eq<=0)continue;
+   const k=s.slice(0,eq).trim();if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k))continue;
+   let v=s.slice(eq+1).trim();
+   if((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'")))v=v.slice(1,-1);
+   mergedEnv[k]=v;
+  }
+ }
+ const brokered=[],allowDomains=new Set(),unmappedSecrets=[],plainKeys=[];
+ for(const [k,v] of Object.entries(mergedEnv)){
+  if(!v)continue;
+  if(KNOWN_BROKERS[k]){brokered.push({name:k,value:v,allowed_hosts:KNOWN_BROKERS[k].hosts,header_name:KNOWN_BROKERS[k].header,inject_location:'header'});for(const h of KNOWN_BROKERS[k].hosts)allowDomains.add(h);}
+  else if(/^(?:NEXT_PUBLIC_|VITE_|PUBLIC_)/.test(k))plainKeys.push(k);
+  else if(SECRET_RE.test(k)||v.startsWith('sk-')||v.startsWith('ghp_'))unmappedSecrets.push(k);
+  else plainKeys.push(k);
+ }
+ const hasXcode=entries.some(e=>e.endsWith('.xcodeproj')||e.endsWith('.xcworkspace'));
+ const isMac=hasXcode||set.has('Podfile')||(set.has('Package.swift')&&!set.has('Dockerfile'));
+ const executionTarget=target!=='auto'?target:(isMac?'mac':'cloud');
+ const stack=isMac?'macos-apple':set.has('Dockerfile')?'dockerfile':set.has('flake.nix')?'nix-flake':set.has('package.json')?(set.has('bun.lock')||set.has('bun.lockb')?'bun':'node'):set.has('pyproject.toml')||set.has('requirements.txt')?'python':set.has('go.mod')?'go':set.has('Cargo.toml')?'rust':'generic-linux';
+ const baseImage=stack==='node'?'node:22-bookworm-slim':stack==='bun'?'oven/bun:1-debian':stack==='python'?'python:3.12-slim':stack==='go'?'golang:1.24-bookworm':stack==='rust'?'rust:1.85-slim':stack==='nix-flake'?'nixos/nix:latest':'ubuntu:24.04';
+ return {name,root,stack,executionTarget,baseImage,detectedFiles,resolvedEnvPaths,brokered,allowDomains:[...allowDomains].sort(),unmappedSecrets:unmappedSecrets.sort(),plainKeys:plainKeys.sort()};
+}
+
+const SYNC_SKIP_DIRS=new Set(['.git','node_modules','__pycache__','.venv','venv','target','dist','build','.next','.nuxt','.caveman','.turbo','.cache','.aws','.ssh','.gnupg']);
+const SYNC_SECRET_FILES=new Set(['.npmrc','.pypirc','.netrc','.dev.vars','credentials.json']);
+const SYNC_SECRET_EXT_RE=/\.(?:pem|key|p12|pfx|jks|kdbx|env)$/i;
+const SYNC_SSH_KEY_RE=/^id_(?:rsa|ed25519|ecdsa|dsa)(?:\..+)?$/i;
+
+function isSecretFileName(name){
+ return name.startsWith('.env')||name.startsWith('.dev.vars.')||SYNC_SECRET_FILES.has(name)||SYNC_SECRET_EXT_RE.test(name)||SYNC_SSH_KEY_RE.test(name);
+}
+
+function globToRegExp(glob){
+ let re='';
+ for(let i=0;i<glob.length;i++){
+  const ch=glob[i];
+  if(ch==='\\'&&i+1<glob.length){
+   const next=glob[++i];
+   re+='\\.^$+()[]{}|'.includes(next)?'\\'+next:next;
+  }else if(ch==='*'){
+   if(glob[i+1]==='*'){
+    if(glob[i+2]==='/'){re+='(?:.*/)?';i+=2;}
+    else{re+='.*';i++;}
+   }else re+='[^/]*';
+  }else if(ch==='?')re+='[^/]';
+  else if(ch==='['){
+   let j=i+1;
+   let neg=false;
+   if(j<glob.length&&(glob[j]==='!'||glob[j]==='^')){neg=true;j++;}
+   let body='';
+   if(j<glob.length&&glob[j]===']'){body+='\\]';j++;}
+   let closed=false;
+   for(;j<glob.length;j++){
+    const c=glob[j];
+    if(c===']'){closed=true;break;}
+    if(c==='\\'&&j+1<glob.length){
+     const esc=glob[++j];
+     body+=esc==='\\'||esc===']'||esc==='-'||esc==='^'?'\\'+esc:esc;
+    }else if(c==='\\'||c==='[')body+='\\'+c;
+    else body+=c;
+   }
+   if(closed&&body.length>0){
+    // Guard with (?!/): Git fnmatch character classes (positive or negated) never match '/'.
+    re+=`(?!/)[${neg?'^':''}${body}]`;
+    i=j;
+   }else re+='\\[';
+  }else if('\\.^$+()[]{}|'.includes(ch))re+='\\'+ch;
+  else re+=ch;
+ }
+ return new RegExp(`^${re}$`);
+}
+
+function parseGitignore(content,baseRel){
+ const rules=[];
+ for(const rawLine of content.split(/\r?\n/)){
+  let line=rawLine.replace(/\r$/,'').trimEnd();
+  if(!line||line.startsWith('#'))continue;
+  let negated=false;
+  if(line.startsWith('!')){negated=true;line=line.slice(1);}
+  else if(line.startsWith('\\#')||line.startsWith('\\!'))line=line.slice(1);
+  const dirOnly=line.endsWith('/');
+  if(dirOnly)line=line.replace(/\/+$/,'');
+  if(!line)continue;
+  const anchored=line.startsWith('/')||line.includes('/');
+  if(line.startsWith('/'))line=line.slice(1);
+  const matcher=globToRegExp(line);
+  rules.push({negated,dirOnly,anchored,baseRel,matcher});
+ }
+ return rules;
+}
+
+function isGitignored(rel,name,isDir,rules){
+ let ignored=false;
+ for(const rule of rules){
+  if(rule.dirOnly&&!isDir)continue;
+  let scoped=rel;
+  if(rule.baseRel){
+   if(!rel.startsWith(rule.baseRel+'/'))continue;
+   scoped=rel.slice(rule.baseRel.length+1);
+  }
+  const matched=rule.anchored?rule.matcher.test(scoped):rule.matcher.test(name)||rule.matcher.test(scoped);
+  if(matched)ignored=!rule.negated;
+ }
+ return ignored;
+}
+
+export function collectWorkspaceFiles(root,optsOrMaxFiles=500,maxBytesArg=2*1024*1024){
+ const opts=typeof optsOrMaxFiles==='object'&&optsOrMaxFiles!==null?optsOrMaxFiles:{maxFiles:optsOrMaxFiles,maxBytes:maxBytesArg};
+ const maxFiles=opts.maxFiles??500;
+ const maxBytes=opts.maxBytes??2*1024*1024;
+ const absRoot=resolve(root);
+ const excludedAbs=new Set((opts.excludePaths??[]).map(p=>resolve(absRoot,p)));
+ const files=[];
+ const walk=(dir,prefix,inheritedRules)=>{
+  if(files.length>=maxFiles)return;
+  let rules=inheritedRules;
+  const gitignorePath=join(dir,'.gitignore');
+  if(existsSync(gitignorePath)){
+   try{rules=[...inheritedRules,...parseGitignore(readFileSync(gitignorePath,'utf8'),prefix)];}catch{}
+  }
+  for(const entry of readdirSync(dir,{withFileTypes:true})){
+   if(files.length>=maxFiles)break;
+   const name=entry.name;
+   const full=resolve(dir,name);
+   if(excludedAbs.has(full))continue;
+   const rel=prefix?`${prefix}/${name}`:name;
+   if(entry.isDirectory()){
+    if(SYNC_SKIP_DIRS.has(name)||isGitignored(rel,name,true,rules))continue;
+    walk(full,rel,rules);
+   }else if(entry.isFile()){
+    if(isSecretFileName(name)||isGitignored(rel,name,false,rules))continue;
+    const raw=readFileSync(full);
+    if(raw.byteLength<=maxBytes)files.push({rel,data:raw});
+   }
+  }
+ };
+ if(existsSync(absRoot))walk(absRoot,'',[]);
+ return files;
+}
+
+async function initOrUp(verb,args,{context}){
+ const line=`${usageOf(verb)} ${common}`;
+ let format=process.stdout.isTTY?'table':'json';
+ try{
+  const {values,positionals}=parseArgs({args,strict:true,allowPositionals:true,options:{
+   format:{type:'string'},help:{type:'boolean',short:'h'},relay:{type:'string'},
+   env:{type:'string',multiple:true},target:{type:'string'},
+   ...(verb==='init'?{write:{type:'boolean'}}:{desktop:{type:'boolean'},browser:{type:'boolean'},size:{type:'string'},image:{type:'string'},network:{type:'string'},'no-sync':{type:'boolean'},'no-wait':{type:'boolean'}}),
+  }});
+  format=formatOf(values);
+  if(values.help){process.stdout.write(inertJSON({usage:line,summary:verbs.find(v=>v.id==='sandbox.'+verb).summary},format==='table'?2:undefined)+'\n');return 0;}
+  if(positionals.length>1)throw usage(`Use ${line}.`);
+  if(values.target!==undefined&&!['auto','cloud','mac'].includes(values.target))throw usage('--target is auto, cloud, or mac.');
+  if(values.network!==undefined&&!['none','internet','allowlist'].includes(values.network))throw usage('--network is none, internet, or allowlist.');
+  const plan=detectLocalProject(positionals[0]??'.',{...(values.env?.length?{envFiles:values.env}:{}),target:values.target??'auto'});
+  // Never emit secret values to stdout or disk!
+  const safePlan={name:plan.name,stack:plan.stack,execution_target:plan.executionTarget,base_image:plan.baseImage,detected_files:plan.detectedFiles,brokered_credentials:plan.brokered.map(c=>({name:c.name,allowed_hosts:c.allowed_hosts,header_name:c.header_name})),allow_domains:plan.allowDomains,unmapped_secrets:plan.unmappedSecrets};
+  if(verb==='init'){
+   let wrotePath=null;
+   if(values.write){
+    const dir=join(plan.root,'.caveman');
+    mkdirSync(dir,{recursive:true});
+    wrotePath=join(dir,'sandbox.toml');
+    const toml=['# Generated by `cvm sandbox init` — zero secrets stored here.',`name = ${JSON.stringify(plan.name)}`,`stack = ${JSON.stringify(plan.stack)}`,`execution_target = ${JSON.stringify(plan.executionTarget)}`,'',`[image]`,`base_image = ${JSON.stringify(plan.baseImage)}`,...(plan.allowDomains.length?['','[network]','mode = "internet"',`# Set mode = "allowlist" to restrict egress strictly to allow_domains.`,`allow_domains = [${plan.allowDomains.map(d=>JSON.stringify(d)).join(', ')}]`]:[])].join('\n')+'\n';
+    writeFileSync(wrotePath,toml,'utf8');
+   }
+   const out={...safePlan,...(wrotePath?{wrote:wrotePath}:{})};
+   if(format==='table'){
+    process.stdout.write(table([['project',plan.name],['stack',plan.stack],['target',plan.executionTarget],['base image',plan.baseImage],['brokered secrets',plan.brokered.map(c=>c.name).join(', ')||'none'],['allow domains',plan.allowDomains.join(', ')||'none'],...(wrotePath?[['wrote',wrotePath]]:[])]));
+   }else process.stdout.write(inertJSON(out)+'\n');
+   return 0;
+  }
+  const pkg=values.desktop?'desktop':values.browser?'browser':'standard';
+  const sandboxes=await client(context,values.relay);
+  const strictAllowlist=values.network==='allowlist';
+  const createInput={
+   name:plan.name,
+   package:pkg,
+   execution_target:plan.executionTarget,
+   // Only pass `image` when explicitly requested via --image: control-api rejects
+   // `image` on deployments where optional custom image environments are disabled.
+   ...(values.image&&plan.executionTarget!=='mac'?{image:values.image}:{}),
+   ...(values.size?{size:values.size}:{}),
+   ...(values.network?{network:values.network}:{}),
+   ...(strictAllowlist&&plan.allowDomains.length?{network_policy:{allow_domains:plan.allowDomains,audit_logs:true}}:{}),
+  };
+  let answer=await sandboxes.create(createInput);
+  if(!values['no-wait']){
+   try{answer={...answer,...await sandboxes.waitFor(answer.id,'running')};}
+   catch(error){
+    const f=failure(error,answer.id);
+    throw own(f.code,`Created sandbox ${one(answer.id)}, but it is not running yet: ${f.message}`,f.exitCode);
+   }
+  }
+  let syncedFiles=0;
+  try{
+   if(plan.brokered.length>0){
+    const {baseURL,token}=await context();
+    for(const cred of plan.brokered){
+     const res=await fetch(`${baseURL.replace(/\/+$/,'')}/api/v1/code/computers/${encodeURIComponent(answer.id)}/credentials`,{
+      method:'POST',
+      redirect:'error',
+      headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+      body:JSON.stringify(cred),
+      signal:AbortSignal.timeout(30000),
+     });
+     if(!res.ok){
+      let detail='';
+      try{
+       const rawText=(await res.text()).slice(0,4096);
+       const body=rawText?JSON.parse(rawText):{};
+       const errCode=typeof body?.error?.code==='string'?one(body.error.code):'';
+       const errMsg=typeof body?.error?.message==='string'?one(body.error.message):'';
+       detail=[errCode,errMsg].filter(Boolean).join(': ').slice(0,300);
+      }catch{}
+      throw own('cave_credential_bind_failed',`Binding broker credential ${cred.name} failed (HTTP ${res.status}${detail?`: ${detail}`:''}); destroyed sandbox ${one(answer.id)}.`,statusExit(res.status));
+     }
+    }
+   }
+   if(!values['no-wait']&&!values['no-sync']&&plan.executionTarget!=='mac'){
+    const localFiles=collectWorkspaceFiles(plan.root,{excludePaths:plan.resolvedEnvPaths});
+    for(const f of localFiles){
+     await sandboxes.writeFile(answer.id,`/workspace/${f.rel}`,f.data,{atomic:true});
+     syncedFiles++;
+    }
+   }
+  }catch(err){
+   await sandboxes.delete(answer.id).catch(()=>undefined);
+   throw err;
+  }
+  const out={sandbox:answer,plan:safePlan,synced_files:syncedFiles};
+  if(format==='table'){
+   process.stdout.write(table([...rowsOf(answer),['target',plan.executionTarget],['brokered secrets',plan.brokered.map(c=>c.name).join(', ')||'none'],['synced files',String(syncedFiles)]]));
+  }else process.stdout.write(inertJSON(out)+'\n');
+  return 0;
+ }catch(error){return printFailure(format,failure(error));}
+}
+
 export async function sandbox(argv,{context}){
  const [verb,...args]=argv;
+ if(verb==='init'||verb==='up')return initOrUp(verb,args,{context});
  if(verb==='exec')return exec(args,{context});
  if(verb==='cp')return cp(args,{context});
  if(verb==='port-forward')return portForward(args,{context});
@@ -264,8 +568,8 @@ export async function sandbox(argv,{context}){
   try{({values,positionals}=parseArgs({args,strict:true,allowPositionals:true,options:{
    format:{type:'string'},help:{type:'boolean',short:'h'},relay:{type:'string'},
    ...(['create','fork'].includes(verb)?{name:{type:'string'},size:{type:'string'},'sleep-after':{type:'string'}}:{}),
-   ...(verb==='create'?{lifetime:{type:'string'},network:{type:'string'}}:{}),
-   ...(verb==='snapshot'?{name:{type:'string'}}:{}),
+   ...(verb==='create'?{lifetime:{type:'string'},network:{type:'string'},package:{type:'string'},target:{type:'string'},'compute-class':{type:'string'},region:{type:'string'},'nested-kvm':{type:'boolean'},'auto-snapshot':{type:'string'},'auto-snapshot-keep':{type:'string'},'pause-after':{type:'string'},'egress-allow':{type:'string',multiple:true},'egress-deny':{type:'string',multiple:true},'end-user':{type:'string'},'wake-on-http':{type:'boolean'}}:{}),
+   ...(verb==='snapshot'?{name:{type:'string'},kind:{type:'string'},codec:{type:'string'}}:{}),
    ...(['create','resume','snapshot','restore','fork'].includes(verb)?{'no-wait':{type:'boolean'}}:{}),
    ...(verb==='sleep'?{wait:{type:'boolean'}}:{}),
    ...(['delete','snapshot-delete'].includes(verb)?{yes:{type:'boolean',short:'y'}}:{}),
@@ -278,7 +582,8 @@ export async function sandbox(argv,{context}){
   const snapshotVerb=['snapshot','snapshots','restore','fork','snapshot-delete'].includes(verb);
   const takes=['create','list','status'].includes(verb)?0:['ls','restore','fork','snapshot-delete','url'].includes(verb)?2:1;
   if(positionals.length!==takes)throw usage(`Use ${line}.`);
-  if(takes)id=sandboxID(positionals[0],line);
+  const ref=takes?sandboxRef(positionals[0],line):undefined;
+  if(ref?.id)id=ref.id;
   if(verb==='ls')sandboxPath(positionals[1]);
   const snap=['restore','fork','snapshot-delete'].includes(verb)?snapshotID(positionals[1],line):undefined;
   let input;
@@ -291,17 +596,53 @@ export async function sandbox(argv,{context}){
   }
   if(verb==='create'){
    const life=lifetime(values.lifetime);
-   if(values.network!==undefined&&!['none','internet'].includes(values.network))throw usage('--network is none (no network) or internet.');
-   input={...input,...(life!==undefined?{lifetime_seconds:life}:{}),...(values.network!==undefined?{network:values.network}:{})};
+   if(values.network!==undefined&&!['none','internet','allowlist'].includes(values.network))throw usage('--network is none, internet, or allowlist.');
+   if(values.package!==undefined&&!['standard','browser','desktop','agent_box'].includes(values.package))throw usage('--package is standard, browser, desktop, or agent_box.');
+   if(values.target!==undefined&&!['auto','cloud','mac'].includes(values.target))throw usage('--target is auto, cloud, or mac.');
+   if(values['compute-class']!==undefined&&!['standard','performance','nested'].includes(values['compute-class']))throw usage('--compute-class is standard, performance, or nested.');
+   if(values.region!==undefined&&!/^[a-z0-9-]{2,32}$/.test(values.region))throw usage('--region must be 2 to 32 lowercase letters, digits, or hyphens (such as us-east or eu-central).');
+   let autoSnap,autoKeep;
+   if(values['auto-snapshot']!==undefined){
+    autoSnap=values['auto-snapshot']==='0'||values['auto-snapshot']==='off'?0:secondsOf(values['auto-snapshot']);
+    if(!Number.isSafeInteger(autoSnap)||(autoSnap!==0&&(autoSnap<60||autoSnap>86400)))throw usage('--auto-snapshot is 0 (off) or 60s to 24h.');
+   }
+   if(values['auto-snapshot-keep']!==undefined){
+    autoKeep=Number(values['auto-snapshot-keep']);
+    if(!Number.isSafeInteger(autoKeep)||autoKeep<1||autoKeep>30)throw usage('--auto-snapshot-keep is 1 to 30.');
+   }
+   let pauseAfter;
+   if(values['pause-after']!==undefined){
+    pauseAfter=values['pause-after']==='never'||values['pause-after']==='0'?0:secondsOf(values['pause-after']);
+    if(!Number.isSafeInteger(pauseAfter)||(pauseAfter!==0&&(pauseAfter<5||pauseAfter>2592000)))throw usage('--pause-after is 0 (never) or 5s to 30d.');
+   }
+   const allowDomains=values['egress-allow']??[],denyDomains=values['egress-deny']??[];
+   const netPolicy=allowDomains.length||denyDomains.length?{...(allowDomains.length?{allow_domains:allowDomains}:{}),...(denyDomains.length?{deny_domains:denyDomains}:{})}:undefined;
+   input={...input,
+    ...(life!==undefined?{lifetime_seconds:life}:{}),
+    ...(values.network!==undefined?{network:values.network}:{}),
+    ...(netPolicy?{network_policy:netPolicy}:{}),
+    ...(values.package!==undefined?{package:values.package}:{}),
+    ...(values.target!==undefined?{execution_target:values.target}:{}),
+    ...(values['compute-class']!==undefined?{compute_class:values['compute-class']}:{}),
+    ...(values.region!==undefined?{region:values.region}:{}),
+    ...(values['nested-kvm']!==undefined?{nested_kvm:Boolean(values['nested-kvm'])}:{}),
+    ...(autoSnap!==undefined?{auto_snapshot_interval_seconds:autoSnap}:{}),
+    ...(autoKeep!==undefined?{auto_snapshot_keep:autoKeep}:{}),
+    ...(pauseAfter!==undefined?{idle:{pause_after_seconds:pauseAfter}}:{}),
+    ...(values['end-user']!==undefined?{end_user_id:values['end-user']}:{}),
+    ...(values['wake-on-http']!==undefined?{wake_on_http:Boolean(values['wake-on-http'])}:{})};
   }
   if(verb==='snapshot'){
    if(values.name!==undefined&&(values.name.length>200||/[\x00-\x1f\x7f]/.test(values.name)))throw usage('--name is at most 200 characters, with no control characters.');
-   input=values.name!==undefined?{name:values.name}:{};
+   if(values.kind!==undefined&&!['disk','memory'].includes(values.kind))throw usage('--kind is disk or memory.');
+   if(values.codec!==undefined&&!['zstd','s2','lz4'].includes(values.codec))throw usage('--codec is zstd, s2, or lz4.');
+   input={...(values.name!==undefined?{name:values.name}:{}),...(values.kind!==undefined?{kind:values.kind}:{}),...(values.codec!==undefined?{codec:values.codec}:{})};
   }
   // Confirmed before anything is sent, a sign-in refresh included.
-  if(verb==='delete'&&!values.yes)throw own('cave_confirmation_required',`Deleting ${id} ends any command running in it and deletes its disk, for good. Repeat with --yes to confirm.`,2);
+  if(verb==='delete'&&!values.yes)throw own('cave_confirmation_required',`Deleting ${ref.id??one(ref.name)} ends any command running in it and deletes its disk, for good. Repeat with --yes to confirm.`,2);
   if(verb==='snapshot-delete'&&!values.yes)throw own('cave_confirmation_required',`Deleting snapshot ${snap} deletes it for good; sandboxes made from it keep their disks. Repeat with --yes to confirm.`,2);
   const sandboxes=await client(context,values.relay);
+  if(ref)id=await resolveSandboxID(sandboxes,ref);
   let answer;
   if(snapshotVerb)try{answer=await snapshotVerbs[verb](sandboxes,id,snap,input,values);}catch(error){throw await snapshotsOff(sandboxes,id,error);}
   else if(verb==='create'){
@@ -400,7 +741,8 @@ async function exec(args,{context}){
   if(values.help){process.stdout.write(inertJSON({usage:line,summary:verbs.find(v=>v.id==='sandbox.exec').summary},process.stdout.isTTY?2:undefined)+'\n');return 0;}
   const command=split<0?positionals.slice(1):args.slice(split+1);
   if(positionals.length!==1||!command.length)throw usage(`Name the sandbox, then the command after --. Use ${line}.`);
-  id=sandboxID(positionals[0],line);
+  const ref=sandboxRef(positionals[0],line);
+  if(ref.id)id=ref.id;
   if(values.tty&&!process.stdin.isTTY)throw usage('-t gives the command a terminal, and this input is not one. Leave out -t, or run cvm from a terminal.');
   // -e KEY=VALUE, as many as asked (a later one of a key wins); -w an absolute folder.
   const env={};
@@ -413,6 +755,7 @@ async function exec(args,{context}){
   const options={...(Object.keys(env).length?{env}:{}),...(values.workdir!==undefined?{cwd:values.workdir}:{}),...(values.user?{user:values.user}:{})};
   asked=Object.keys(options).length>0;
   sandboxes=await client(context,values.relay);
+  id=await resolveSandboxID(sandboxes,ref);
   const controller=new AbortController(),control=new SandboxCommand();
   // Ctrl-C sends the command INT, and a second ends the stream (the sandbox then ends the command);
   // so does the first, where the sandbox cannot send a signal. With -t -i it is the command's: the
@@ -476,7 +819,7 @@ async function cp(args,{context}){
   const root=values.root?{root:true}:{};
   if(here){
    // Into the sandbox: a target ending in / is a folder, the file keeps its name.
-   id=here.id;
+   if(here.ref.id)id=here.ref.id;
    if(here.path.endsWith('/')&&from==='-')throw usage('Name the file to write in the sandbox: SANDBOX:/PATH/NAME.');
    const path=here.path.endsWith('/')?here.path+basename(from):here.path;
    let data=process.stdin,mode;
@@ -492,14 +835,16 @@ async function cp(args,{context}){
     await once(data,'open').catch(error=>{throw localFailure(error,from);});
    }
    const sandboxes=await client(context,values.relay);
+   id=await resolveSandboxID(sandboxes,here.ref);
    const file=await sandboxes.writeFile(id,path,data,{...root,...(mode?{mode}:{}),signal:controller.signal});
    process.stdout.write(format==='table'?`Copied ${file.size} bytes to ${id}:${one(path)}.\n`:inertJSON({sandbox:id,path,file})+'\n');
    return 0;
   }
   // Out of the sandbox: a target that is a folder here keeps the file's name.
-  id=there.id;
+  if(there.ref.id)id=there.ref.id;
   toStdout=to==='-';
   const sandboxes=await client(context,values.relay);
+  id=await resolveSandboxID(sandboxes,there.ref);
   if(toStdout){
    await sandboxes.streamFile(id,there.path,async chunk=>{if(!process.stdout.write(chunk))await once(process.stdout,'drain');},{...root,signal:controller.signal});
    return 0;
@@ -542,11 +887,13 @@ async function portForward(args,{context}){
   format=formatOf(values);
   if(values.help){process.stdout.write(inertJSON({usage:line,summary:verbs.find(v=>v.id==='sandbox.port-forward').summary},format==='table'?2:undefined)+'\n');return 0;}
   if(positionals.length!==2)throw usage(`Name the sandbox and its port. Use ${line}.`);
-  id=sandboxID(positionals[0],line);
+  const ref=sandboxRef(positionals[0],line);
+  if(ref.id)id=ref.id;
   const m=/^(?:(\d{1,5}):)?(\d{1,5})$/.exec(positionals[1]);
   const port=m?Number(m[2]):0,local=m?.[1]!==undefined?Number(m[1]):port;
   if(!m||port<1||port>65535||local>65535)throw usage('The port is a number from 1 to 65535, after LOCAL: for another number here (0 for any free one), such as 8080 or 0:8080.');
   const sandboxes=await client(context,values.relay);
+  id=await resolveSandboxID(sandboxes,ref);
   // The sandbox is read first, so one that is not there, or sandboxes switched off, is said before anything listens.
   if((await sandboxes.get(id)).bare===undefined)throw off();
   // Each connection here, and its connection there once dialed.

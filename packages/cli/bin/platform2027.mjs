@@ -1,104 +1,530 @@
 // `cvm apps`, `cvm listeners`, `cvm workflows`, `cvm pools`, `cvm key quick`,
 // and `cvm skills add <primitive|all>` — unbundled 30-second CLI access to
 // every Phase 0/1/2 Caveman platform primitive.
-import {existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, cpSync} from 'node:fs';
+import {mkdirSync, readFileSync, writeFileSync, chmodSync, renameSync, rmSync, lstatSync, realpathSync, existsSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import {homedir} from 'node:os';
-import {dirname, join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {dirname, join, resolve, sep} from 'node:path';
 import {parseArgs} from 'node:util';
 import {CloudError, inertJSON} from '../dist/cloud-client.mjs';
+import {focusedSkills, skills, skillRoots, installSkill} from './agents.mjs';
 
 const usage = msg => Object.assign(new CloudError('cave_usage', msg, 2), {local: true});
+const UUID_RE = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const WORKFLOW_RUNTIMES = ['declarative', 'typescript', 'python', 'go'];
 const cavemanHome = process.env.CAVEMAN_HOME ?? join(homedir(), '.caveman');
+const legacyConfigPath = join(homedir(), '.caveman-cloud', 'config.json');
+function activeConfigPath() {
+  const path = join(cavemanHome, 'cloud.json');
+  return existsSync(path) || !existsSync(legacyConfigPath) ? path : legacyConfigPath;
+}
 export const personalKeyPath = join(cavemanHome, 'code-key');
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
-async function apiReq(ctx, method, path, body) {
-  const {baseURL, token} = await ctx();
-  if (!token) throw new CloudError('cave_auth_required', 'Run `cvm login` (or set CAVE_TOKEN) first.', 3);
-  const headers = {authorization: `Bearer ${token}`, 'x-cave-client': 'cvm'};
-  if (body !== undefined) headers['content-type'] = 'application/json';
-  const res = await fetch(`${baseURL.replace(/\/+$/, '')}${path}`, {
-    method,
-    headers,
-    ...(body !== undefined ? {body: JSON.stringify(body)} : {}),
-    signal: AbortSignal.timeout(30000),
-  });
-  const text = await res.text();
-  let parsed = {};
-  try { parsed = text ? JSON.parse(text) : {}; } catch { parsed = {raw: text}; }
-  if (!res.ok) {
-    const err = parsed?.error ?? {};
-    const exit = res.status === 401 || res.status === 403 ? 3 : res.status === 409 ? 4 : res.status === 429 ? 7 : res.status === 400 ? 2 : 1;
-    throw new CloudError(err.code || `http_${res.status}`, err.message || `HTTP ${res.status}`, exit);
-  }
-  return parsed;
-}
-
-function out(data, pretty) {
-  process.stdout.write(inertJSON(data, pretty ? 2 : undefined) + '\n');
-}
-
-function fail(error, pretty) {
-  const code = error instanceof CloudError ? error.code : 'cave_failed';
-  const exit = error instanceof CloudError ? error.exitCode : 1;
-  process.stdout.write(inertJSON({ok: false, error: {code, message: error.message}}, pretty ? 2 : undefined) + '\n');
-  return exit;
-}
-
-export function readCachedPersonalKey() {
+export function parseCLIArgs(args, config, helpUsage) {
+  const options = {
+    format: {type: 'string'},
+    help: {type: 'boolean', short: 'h'},
+    ...(config.options ?? {}),
+  };
   try {
-    const raw = readFileSync(personalKeyPath, 'utf8').trim();
-    return raw.startsWith('cave_') ? raw : '';
+    return parseArgs({
+      args,
+      strict: true,
+      allowPositionals: Boolean(config.allowPositionals),
+      options,
+    });
+  } catch (err) {
+    throw usage(`${err.message} Use: ${helpUsage}`);
+  }
+}
+
+export function resolveFormat(values) {
+  const format = values?.format ?? (process.stdout.isTTY ? 'table' : 'json');
+  if (!['json', 'table'].includes(format)) {
+    throw usage('Format must be json or table.');
+  }
+  return format;
+}
+
+export function parseIntFlag(raw, flagName, {min = 0, max = Number.MAX_SAFE_INTEGER} = {}) {
+  const text = String(raw ?? '').trim();
+  if (!/^-?\d+$/.test(text)) {
+    throw usage(`${flagName} must be an integer${max < Number.MAX_SAFE_INTEGER ? ` between ${min} and ${max}` : min > 0 ? ` >= ${min}` : ' (0 or greater)'}.`);
+  }
+  const n = Number(text);
+  if (!Number.isSafeInteger(n) || n < min || n > max) {
+    throw usage(`${flagName} must be an integer${max < Number.MAX_SAFE_INTEGER ? ` between ${min} and ${max}` : min > 0 ? ` >= ${min}` : ' (0 or greater)'}.`);
+  }
+  return n;
+}
+
+export function parseJSONFlag(raw, flagName) {
+  try {
+    return JSON.parse(String(raw));
+  } catch {
+    throw usage(`${flagName} must be valid JSON.`);
+  }
+}
+
+function readTextFileFlag(pathStr, flagName) {
+  const trimmed = String(pathStr ?? '').trim();
+  if (!trimmed) throw usage(`${flagName} requires a file path.`);
+  try {
+    return readFileSync(trimmed, 'utf8');
+  } catch (err) {
+    throw usage(`Could not read ${flagName} file ${trimmed}: ${err?.code || err?.message || 'unreadable'}.`);
+  }
+}
+
+function renderKVTable(rows) {
+  const cleanRows = rows.filter(([, v]) => v !== undefined && v !== null && v !== '');
+  if (!cleanRows.length) return '';
+  const width = cleanRows.reduce((w, [k]) => Math.max(w, String(k).length), 0);
+  return cleanRows.map(([k, v]) => `${String(k).padEnd(width)}  ${String(v)}`).join('\n') + '\n';
+}
+
+export function canonicalOrigin(raw) {
+  try {
+    const parsed = new URL(String(raw ?? '').trim());
+    return parsed.origin;
   } catch {
     return '';
   }
 }
 
-export async function bootstrapPersonalKey(ctx, {save = true, expiresInDays = 30} = {}) {
-  const res = await apiReq(ctx, 'POST', '/api/v1/code/service-accounts/personal-key', {
+export function validateBaseURL(raw) {
+  let url;
+  try {
+    url = new URL(String(raw ?? '').trim());
+  } catch {
+    throw new CloudError('cave_endpoint_invalid', 'Cloud endpoint must be HTTPS (plain HTTP only on localhost) without credentials, path, query or fragment.', 2);
+  }
+  const cleanPath = url.pathname.replace(/\/+$/, '');
+  const isLoopback = LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
+  if (
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    cleanPath !== '' ||
+    (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopback))
+  ) {
+    throw new CloudError('cave_endpoint_invalid', 'Cloud endpoint must be HTTPS (plain HTTP only on localhost) without credentials, path, query or fragment.', 2);
+  }
+  return url.origin;
+}
+
+export async function readBoundedResponseText(res, maxBytes = MAX_RESPONSE_BYTES) {
+  const limitLabel = maxBytes === MAX_RESPONSE_BYTES ? '16 MiB' : `${maxBytes}-byte`;
+  const rawLength = res.headers?.get?.('content-length');
+  if (rawLength !== null && rawLength !== undefined && rawLength !== '') {
+    const contentLength = Number(rawLength);
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      await Promise.resolve(res.body?.cancel?.()).catch(() => undefined);
+      throw new CloudError('cave_result_too_large', `Cloud response exceeded the ${limitLabel} size limit.`, 1);
+    }
+  }
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const text = await res.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+      throw new CloudError('cave_result_too_large', `Cloud response exceeded the ${limitLabel} size limit.`, 1);
+    }
+    return text;
+  }
+  const decoder = new TextDecoder();
+  let text = '';
+  let total = 0;
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await Promise.resolve(reader.cancel()).catch(() => undefined);
+        throw new CloudError('cave_result_too_large', `Cloud response exceeded the ${limitLabel} size limit.`, 1);
+      }
+      text += decoder.decode(value, {stream: true});
+    }
+    text += decoder.decode();
+    return text;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function writePrivateAtomic(path, text) {
+  mkdirSync(dirname(path), {recursive: true, mode: 0o700});
+  const tmp = `${path}.${randomUUID()}.tmp`;
+  writeFileSync(tmp, text, {mode: 0o600, flag: 'wx'});
+  renameSync(tmp, path);
+  chmodSync(path, 0o600);
+}
+
+function shellQuotePOSIX(arg) {
+  return `'${String(arg).replace(/'/g, `'\\''`)}'`;
+}
+
+async function apiReq(ctx, method, path, body) {
+  const {baseURL, token} = await ctx();
+  if (!token) throw new CloudError('cave_auth_required', 'Run `cvm login` (or set CAVE_TOKEN) first.', 3);
+  const originURL = validateBaseURL(baseURL);
+  const headers = {authorization: `Bearer ${token}`, 'x-cave-client': 'cvm'};
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const res = await fetch(`${originURL}${path}`, {
+    method,
+    redirect: 'error',
+    headers,
+    ...(body !== undefined ? {body: JSON.stringify(body)} : {}),
+    signal: AbortSignal.timeout(30000),
+  });
+  const text = await readBoundedResponseText(res, MAX_RESPONSE_BYTES);
+  let parsed = {};
+  try { parsed = text ? JSON.parse(text) : {}; } catch { parsed = {raw: text}; }
+  if (!res.ok) {
+    const err = parsed?.error ?? {};
+    const exit = res.status === 401 || res.status === 403 ? 3 : res.status === 409 ? 4 : res.status === 429 ? 7 : res.status === 400 ? 2 : 1;
+    throw Object.assign(new CloudError(err.code || `http_${res.status}`, err.message || `HTTP ${res.status}`, exit), {httpStatus: res.status});
+  }
+  return parsed;
+}
+
+function out(data, format, tableText) {
+  if (format === 'table' && typeof tableText === 'string') {
+    process.stdout.write(tableText);
+    return;
+  }
+  const pretty = format === 'table';
+  process.stdout.write(inertJSON(data, pretty ? 2 : undefined) + '\n');
+}
+
+function fail(error, format) {
+  const code = error instanceof CloudError ? error.code : 'cave_failed';
+  const exit = error instanceof CloudError ? error.exitCode : 1;
+  if (format === 'table') {
+    process.stdout.write(`failed   ${code}: ${error.message}\n`);
+  } else {
+    process.stdout.write(inertJSON({ok: false, error: {code, message: error.message}}) + '\n');
+  }
+  return exit;
+}
+
+export function writeCachedPersonalKey(baseURL, key, {keyId, serviceAccountId, projectId, keyPath = personalKeyPath} = {}) {
+  const boundOrigin = validateBaseURL(baseURL);
+  const record = {
+    origin: boundOrigin,
+    key,
+    ...(keyId ? {key_id: keyId} : {}),
+    ...(serviceAccountId ? {service_account_id: serviceAccountId} : {}),
+    ...(projectId ? {project_id: projectId} : {}),
+  };
+  writePrivateAtomic(keyPath, JSON.stringify(record) + '\n');
+}
+
+export function readCachedPersonalKeyRecord(path = personalKeyPath) {
+  try {
+    const raw = readFileSync(path, 'utf8').trim();
+    if (!raw || !raw.startsWith('{')) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    if (typeof parsed.origin !== 'string' || typeof parsed.key !== 'string' || !parsed.key.startsWith('cave_')) return null;
+    const boundOrigin = canonicalOrigin(parsed.origin);
+    if (!boundOrigin) return null;
+    return {
+      origin: boundOrigin,
+      key: parsed.key,
+      key_id: typeof parsed.key_id === 'string' && parsed.key_id ? parsed.key_id : undefined,
+      service_account_id: typeof parsed.service_account_id === 'string' && parsed.service_account_id ? parsed.service_account_id : undefined,
+      project_id: typeof parsed.project_id === 'string' && parsed.project_id ? parsed.project_id : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function readCachedPersonalKey(expectedBaseURL, path = personalKeyPath) {
+  const expectedOrigin = canonicalOrigin(expectedBaseURL);
+  if (!expectedOrigin) return '';
+  const record = readCachedPersonalKeyRecord(path);
+  if (!record || record.origin !== expectedOrigin) return '';
+  return record.key;
+}
+
+export function deleteCachedPersonalKey(path = personalKeyPath) {
+  try {
+    rmSync(path, {force: true});
+  } catch {}
+}
+
+export const clearCachedPersonalKey = deleteCachedPersonalKey;
+
+export async function bootstrapPersonalKey(ctx, {save = true, expiresInDays = 30, projectId, keyPath = personalKeyPath} = {}) {
+  const resolved = await ctx();
+  validateBaseURL(resolved.baseURL);
+  const requestedProjectId = projectId || resolved.projectId || '';
+  const res = await apiReq(async () => resolved, 'POST', '/api/v1/code/service-accounts/personal-key', {
     name: 'cvm-quick-key',
     expires_in_days: expiresInDays,
+    ...(requestedProjectId ? {project_id: requestedProjectId} : {}),
   });
   const fullKey = res?.key?.full_key || res?.key?.FullKey || '';
+  const keyId = res?.key?.id || '';
+  const serviceAccountId = res?.service_account?.id || '';
+  const resolvedProjectId = res?.service_account?.project_id || requestedProjectId || '';
   if (save && fullKey) {
-    mkdirSync(dirname(personalKeyPath), {recursive: true, mode: 0o700});
-    writeFileSync(personalKeyPath, fullKey + '\n', {mode: 0o600});
-    chmodSync(personalKeyPath, 0o600);
+    writeCachedPersonalKey(resolved.baseURL, fullKey, {keyId, serviceAccountId, projectId: resolvedProjectId, keyPath});
   }
-  return {service_account: res.service_account, key_id: res?.key?.id, key_prefix: res?.key?.key_prefix, saved_to: save && fullKey ? personalKeyPath : null, full_key: fullKey};
+  return {service_account: res.service_account, key_id: keyId || undefined, key_prefix: res?.key?.key_prefix, saved_to: save && fullKey ? keyPath : null, full_key: fullKey};
 }
 
 export async function keyCmd(argv, {context}) {
-  const pretty = Boolean(process.stdout.isTTY);
+  let format = process.stdout.isTTY ? 'table' : 'json';
   const sub = argv[0];
+  const helpLine = 'cvm key quick [--project UUID] [--days 30] [--print] [--format json|table]';
   try {
     if (!sub || sub === '--help' || sub === '-h' || sub === 'help') {
-      process.stdout.write('Usage: cvm key quick [--days 30] [--print]\n');
+      process.stdout.write(`Usage: ${helpLine}\n`);
       return 0;
     }
     if (sub === 'quick') {
-      const {values} = parseArgs({args: argv.slice(1), options: {days: {type: 'string'}, print: {type: 'boolean'}}});
-      const res = await bootstrapPersonalKey(context, {save: true, expiresInDays: values.days ? Number(values.days) : 30});
+      const {values, positionals} = parseCLIArgs(argv.slice(1), {
+        allowPositionals: true,
+        options: {days: {type: 'string'}, project: {type: 'string'}, print: {type: 'boolean'}},
+      }, helpLine);
+      format = resolveFormat(values);
+      if (values.help) {
+        process.stdout.write(`Usage: ${helpLine}\n`);
+        return 0;
+      }
+      if (positionals.length) throw usage(`Use: ${helpLine}`);
+      const expiresInDays = values.days !== undefined ? parseIntFlag(values.days, '--days', {min: 1, max: 365}) : 30;
+      if (values.project !== undefined && !UUID_RE.test(values.project)) {
+        throw usage('--project must be a valid project UUID.');
+      }
+      const res = await bootstrapPersonalKey(context, {save: true, expiresInDays, projectId: values.project});
       const shown = values.print ? res : {service_account: res.service_account, key_id: res.key_id, key_prefix: res.key_prefix, saved_to: res.saved_to};
-      out(shown, pretty);
+      const tableText = renderKVTable([
+        ['key_id', res.key_id],
+        ['key_prefix', res.key_prefix],
+        ['service_account', res.service_account?.id],
+        ['project_id', res.service_account?.project_id],
+        ['saved_to', res.saved_to],
+        ...(values.print ? [['full_key', res.full_key]] : []),
+      ]);
+      out(shown, format, tableText);
       return 0;
     }
-    throw usage('Use: cvm key quick [--days 30] [--print]');
+    throw usage(`Use: ${helpLine}`);
   } catch (err) {
-    return fail(err, pretty);
+    return fail(err, format);
   }
 }
 
-const STANDALONE_SKILLS = [
-  'caveman-build',
-  'caveman-sandbox',
-  'caveman-drive',
-  'caveman-rooms',
-  'caveman-deploy',
-  'caveman-apps',
-  'caveman-listeners',
-  'caveman-workflows',
-];
+export async function signupCmd(argv, {context}) {
+  let format = process.stdout.isTTY ? 'table' : 'json';
+  const helpLine = 'cvm signup [--email you@company.com] [--agent NAME] --accept-terms [--instance URL] [--no-save] [--format json|table]';
+  try {
+    const {values, positionals} = parseCLIArgs(argv, {
+      allowPositionals: true,
+      options: {
+        email: {type: 'string'},
+        agent: {type: 'string'},
+        'accept-terms': {type: 'boolean'},
+        'terms-version': {type: 'string'},
+        instance: {type: 'string'},
+        'no-save': {type: 'boolean'},
+      },
+    }, helpLine);
+    format = resolveFormat(values);
+    if (values.help) {
+      process.stdout.write(`Usage: ${helpLine}\n`);
+      return 0;
+    }
+    if (positionals.length) throw usage(`Use: ${helpLine}`);
+    const {baseURL: defaultBase} = await context();
+    const baseURL = validateBaseURL(values.instance || process.env.CAVE_API_URL || defaultBase || 'https://api.caveman.so');
+    const termsVersion = values['terms-version'] || (values['accept-terms'] ? '2026-10-21.1' : '');
+    const res = await fetch(`${baseURL}/api/v1/agent/sign-up`, {
+      method: 'POST',
+      redirect: 'error',
+      headers: {'content-type': 'application/json', 'x-cave-client': 'cvm'},
+      body: JSON.stringify({
+        ...(values.email ? {human_email: values.email} : {}),
+        agent_name: values.agent || 'cvm-agent',
+        accept_terms_version: termsVersion,
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const text = await readBoundedResponseText(res, MAX_RESPONSE_BYTES);
+    let parsed = {};
+    try { parsed = text ? JSON.parse(text) : {}; } catch { parsed = {raw: text}; }
+    if (!res.ok) {
+      const err = parsed?.error ?? {};
+      throw Object.assign(new CloudError(err.code || `http_${res.status}`, err.message || `HTTP ${res.status}`, res.status === 400 ? 2 : res.status === 429 ? 7 : 1), {httpStatus: res.status});
+    }
+    let savedTo = null;
+    if (!values['no-save'] && typeof parsed.api_key === 'string' && parsed.api_key.startsWith('cave_')) {
+      writeCachedPersonalKey(baseURL, parsed.api_key, {
+        keyId: parsed.key_id,
+        serviceAccountId: parsed.service_account_id,
+        projectId: parsed.project_id,
+      });
+      // Persist baseURL and projectId into cloud.json only when no browser login
+      // (either tokenStore or legacy inline token, in cloud.json or legacy config.json)
+      // owns the config — never hide a legacy login or rebind an inline token across instances.
+      const readPath = activeConfigPath();
+      const writePath = join(cavemanHome, 'cloud.json');
+      let existing = {};
+      try { existing = JSON.parse(readFileSync(readPath, 'utf8')); } catch {}
+      const hasBrowserLogin = Boolean(
+        existing.tokenStore ||
+        (typeof existing.token === 'string' && existing.token.trim() !== ''),
+      );
+      if (!hasBrowserLogin) {
+        const {token: _dropLegacyToken, ...cleanExisting} = existing;
+        const nextCfg = {...cleanExisting, baseURL};
+        if (parsed.project_id) nextCfg.projectId = parsed.project_id;
+        else delete nextCfg.projectId;
+        writePrivateAtomic(writePath, JSON.stringify(nextCfg, null, 2) + '\n');
+      }
+      savedTo = personalKeyPath;
+    }
+    const result = {...parsed, ...(savedTo ? {saved_key_to: savedTo} : {})};
+    const tableText = renderKVTable([
+      ['organization', parsed.organization_id],
+      ['project', parsed.project_id],
+      ['service_account', parsed.service_account_id],
+      ['key_id', parsed.key_id],
+      ['api_key', parsed.api_key],
+      ['saved_key_to', savedTo],
+      ['gateway_key', parsed.gateway_key ? `${parsed.gateway_key}  (export CAVE_API_KEY; shown once)` : undefined],
+      ['status', parsed.status],
+      ['claim_url', parsed.claim_url],
+    ]);
+    out(result, format, tableText);
+    return 0;
+  } catch (err) {
+    return fail(err, format);
+  }
+}
+
+export async function verifyCmd(argv, {context}) {
+  let format = process.stdout.isTTY ? 'table' : 'json';
+  const helpLine = 'cvm verify SIX_DIGIT_OTP [--instance URL] [--format json|table]';
+  try {
+    const {values, positionals} = parseCLIArgs(argv, {
+      allowPositionals: true,
+      options: {
+        instance: {type: 'string'},
+      },
+    }, helpLine);
+    format = resolveFormat(values);
+    if (values.help || !positionals[0]) {
+      process.stdout.write(`Usage: ${helpLine}\n`);
+      return values.help ? 0 : 2;
+    }
+    if (positionals.length !== 1) throw usage(`Use: ${helpLine}`);
+    const verifyCtx = async () => {
+      const ctx = await context();
+      // Never route an explicit CAVE_TOKEN to an unrelated cached code-key origin.
+      if (process.env.CAVE_TOKEN) {
+        const tokenBase = values.instance
+          ? validateBaseURL(values.instance)
+          : process.env.CAVE_API_URL
+            ? validateBaseURL(process.env.CAVE_API_URL)
+            : ctx.baseURL;
+        return {...ctx, baseURL: tokenBase, token: process.env.CAVE_TOKEN};
+      }
+      const cachedRecord = readCachedPersonalKeyRecord();
+      const targetBase = values.instance
+        ? validateBaseURL(values.instance)
+        : process.env.CAVE_API_URL
+          ? validateBaseURL(process.env.CAVE_API_URL)
+          : (cachedRecord?.origin || ctx.baseURL);
+      // Prefer the newly signed-up ~/.caveman/code-key for this origin even if a prior cvm login exists.
+      const cached = readCachedPersonalKey(targetBase);
+      if (cached) {
+        return {...ctx, baseURL: targetBase, token: cached};
+      }
+      const sameOrigin = canonicalOrigin(ctx.baseURL) === canonicalOrigin(targetBase);
+      return {...ctx, baseURL: targetBase, token: sameOrigin ? ctx.token : undefined};
+    };
+    const res = await apiReq(verifyCtx, 'POST', '/api/v1/agent/verify', {otp_code: positionals[0]});
+    out(res, format, renderKVTable([['verified', String(Boolean(res.verified))], ['status', res.status], ['organization', res.organization_id]]));
+    return 0;
+  } catch (err) {
+    return fail(err, format);
+  }
+}
+
+export async function runBoxCmd(argv, {context}) {
+  let format = process.stdout.isTTY ? 'table' : 'json';
+  const helpLine = 'cvm run-box [--sandbox ID] [--size 1cpu-2gb] [--network none|internet] [--image IMG] [--timeout 60] [--keep-alive] [--format json|table] [--cmd CMD | -- CMD...]';
+  try {
+    const {values, positionals} = parseCLIArgs(argv, {
+      allowPositionals: true,
+      options: {
+        cmd: {type: 'string'},
+        sandbox: {type: 'string'},
+        name: {type: 'string'},
+        size: {type: 'string'},
+        network: {type: 'string'},
+        image: {type: 'string'},
+        timeout: {type: 'string'},
+        'keep-alive': {type: 'boolean'},
+      },
+    }, helpLine);
+    format = resolveFormat(values);
+    // Preserve argument boundaries for multi-token positional commands (e.g.
+    // `cvm run-box -- python3 -c 'print(sum(range(100)))'`) while letting a
+    // single positional string or --cmd pass raw shell pipelines directly.
+    const cmdText = (values.cmd || (positionals.length > 1 ? positionals.map(shellQuotePOSIX).join(' ') : (positionals[0] || ''))).trim();
+    if (values.help || !cmdText) {
+      process.stdout.write(`Usage: ${helpLine}\n`);
+      return values.help ? 0 : 2;
+    }
+    const timeoutSeconds = values.timeout !== undefined ? parseIntFlag(values.timeout, '--timeout', {min: 1, max: 3600}) : undefined;
+    const runCtx = async () => {
+      const ctx = await context();
+      if (!process.env.CAVE_TOKEN) {
+        const cached = readCachedPersonalKey(ctx.baseURL);
+        if (cached) return {...ctx, token: cached};
+        if (ctx.token && !ctx.token.startsWith('cave_')) {
+          try {
+            const minted = await bootstrapPersonalKey(async () => ctx, {save: true, expiresInDays: 30, projectId: ctx.projectId});
+            if (minted.full_key) return {...ctx, token: minted.full_key};
+          } catch (err) {
+            if (err?.httpStatus === 403 || err?.code === 'cave_forbidden' || err?.code === 'cave_project_forbidden' || err?.code === 'cave_code_personal_key_browser_required') {
+              const detail = err.message ? ` (${err.message})` : '';
+              throw new CloudError(err.code || 'cave_forbidden', `Could not auto-bootstrap a personal code:run key${detail}. Ask an org admin with org:update to mint a code:run key or set CAVE_TOKEN=cave_live_....`, 3);
+            }
+            if (err?.code === 'cave_project_required') {
+              throw new CloudError('cave_project_required', 'Could not auto-bootstrap a personal code:run key: your account spans multiple projects. Run `cvm key quick --project UUID` or set CAVE_TOKEN=cave_live_....', 2);
+            }
+          }
+        }
+      }
+      return ctx;
+    };
+    const body = {
+      cmd: cmdText,
+      ...(values.sandbox ? {sandbox_id: values.sandbox} : {}),
+      ...(values.name ? {name: values.name} : {}),
+      ...(values.size ? {size: values.size} : {}),
+      ...(values.network ? {network: values.network} : {}),
+      ...(values.image ? {image: values.image} : {}),
+      ...(timeoutSeconds !== undefined ? {timeout_seconds: timeoutSeconds} : {}),
+      ...(values['keep-alive'] ? {keep_alive: true} : {}),
+    };
+    const res = await apiReq(runCtx, 'POST', '/api/v1/code/computers/run', body);
+    out(res, format);
+    return typeof res.exit_code === 'number' && res.exit_code !== 0 ? res.exit_code : 0;
+  } catch (err) {
+    return fail(err, format);
+  }
+}
 
 const SKILL_ALIASES = {
   build: 'caveman-build',
@@ -121,238 +547,394 @@ const SKILL_ALIASES = {
 };
 
 export async function skillsCmd(argv) {
-  const pretty = Boolean(process.stdout.isTTY);
+  let format = process.stdout.isTTY ? 'table' : 'json';
   const sub = argv[0];
+  const helpLine = 'cvm skills list [--format json|table] | cvm skills add <sandbox|drive|rooms|deploy|apps|listeners|workflows|all> [--dir PATH] [--format json|table]';
   try {
-    if (!sub || sub === 'list' || sub === '--help') {
-      out({skills: STANDALONE_SKILLS, aliases: SKILL_ALIASES}, pretty);
+    if (!sub || sub === 'list' || sub === '--help' || sub === '-h' || sub === 'help') {
+      const {values, positionals} = parseCLIArgs(sub === 'list' ? argv.slice(1) : [], {allowPositionals: true}, helpLine);
+      format = resolveFormat(values);
+      if (sub === '--help' || sub === '-h' || sub === 'help' || values.help) {
+        process.stdout.write(`Usage: ${helpLine}\n`);
+        return 0;
+      }
+      if (positionals.length) throw usage(`Use: ${helpLine}`);
+      out({skills: focusedSkills, aliases: SKILL_ALIASES}, format);
       return 0;
     }
     if (sub === 'add') {
-      const {values, positionals} = parseArgs({
-        args: argv.slice(1),
+      const {values, positionals} = parseCLIArgs(argv.slice(1), {
         allowPositionals: true,
         options: {dir: {type: 'string'}},
-      });
-      const target = positionals[0];
-      if (!target) throw usage('Use: cvm skills add <build|sandbox|drive|rooms|deploy|apps|listeners|workflows|all> [--dir PATH]');
-      const wanted = target === 'all' ? STANDALONE_SKILLS : [SKILL_ALIASES[target] ?? target];
-      const distSkills = fileURLToPath(new URL('../dist/skills', import.meta.url));
-      const repoSkills = fileURLToPath(new URL('../../skills', import.meta.url));
-      const targets = values.dir
-        ? [values.dir]
-        : [
-            join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'skills'),
-            join(homedir(), '.agents', 'skills'),
-          ];
-      const installed = [];
-      for (const id of wanted) {
-        const distSrc = join(distSkills, id);
-        const repoSrc = join(repoSkills, id);
-        const src = existsSync(distSrc) ? distSrc : repoSrc;
-        if (!existsSync(src)) throw usage(`Unknown skill ${target}. Available: ${Object.keys(SKILL_ALIASES).join(', ')}, all`);
-        for (const base of targets) {
-          const dst = join(base, id);
-          mkdirSync(dst, {recursive: true});
-          cpSync(src, dst, {recursive: true});
-        }
-        installed.push(id);
+      }, 'cvm skills add <sandbox|drive|rooms|deploy|apps|listeners|workflows|all> [--dir PATH] [--format json|table]');
+      format = resolveFormat(values);
+      if (values.help) {
+        process.stdout.write('Usage: cvm skills add <sandbox|drive|rooms|deploy|apps|listeners|workflows|all> [--dir PATH] [--format json|table]\n');
+        return 0;
       }
-      out({ok: true, installed, targets}, pretty);
-      return 0;
+      const target = positionals[0];
+      if (!target || positionals.length > 1) throw usage('Use: cvm skills add <sandbox|drive|rooms|deploy|apps|listeners|workflows|all> [--dir PATH]');
+      if (/[/\\\0]|\.\./.test(target)) throw usage(`Invalid skill name ${target}.`);
+      const resolvedId = Object.hasOwn(SKILL_ALIASES, target) ? SKILL_ALIASES[target] : target;
+      const wanted = target === 'all' ? focusedSkills : [resolvedId];
+      if (!wanted.every(id => skills.includes(id) && !/[/\\\0]|\.\./.test(id))) {
+        throw usage(`Unknown skill ${target}. Available: ${Object.keys(SKILL_ALIASES).join(', ')}, all`);
+      }
+      if (values.dir !== undefined) {
+        if (!values.dir.trim() || values.dir.includes('\0')) throw usage('Invalid --dir path.');
+      }
+      const targets = values.dir ? [resolve(values.dir)] : Object.values(skillRoots).map(r => resolve(r));
+      // The install `cvm setup` makes: marked as cvm's, so an upgrade refreshes
+      // it and `cvm setup --remove` takes it back; a folder of that name cvm
+      // did not install is left alone.
+      const installed = [], refused = [];
+      for (const id of wanted) {
+        const left = [];
+        for (const base of targets) {
+          const dest = resolve(base, id);
+          if (dest === base || !dest.startsWith(base + sep)) {
+            left.push({path: dest, reason: 'target escapes skills directory'});
+            continue;
+          }
+          let destStat = null;
+          try {
+            destStat = lstatSync(dest);
+          } catch (err) {
+            if (err?.code !== 'ENOENT') throw err;
+          }
+          if (destStat?.isSymbolicLink()) {
+            left.push({path: dest, reason: 'refusing to overwrite symlink target'});
+            continue;
+          }
+          if (existsSync(base)) {
+            const realBase = realpathSync(base);
+            if (destStat) {
+              const realDest = realpathSync(dest);
+              if (realDest === realBase || !realDest.startsWith(realBase + sep)) {
+                left.push({path: dest, reason: 'resolved path escapes skills directory'});
+                continue;
+              }
+            }
+          }
+          const reason = installSkill(dest);
+          if (reason) left.push({path: dest, reason});
+        }
+        refused.push(...left);
+        if (!left.length) installed.push(id);
+      }
+      out({ok: !refused.length, installed, targets, ...(refused.length ? {refused} : {})}, format);
+      return refused.length ? 1 : 0;
     }
-    throw usage('Use: cvm skills list | cvm skills add <primitive|all>');
+    throw usage(`Use: ${helpLine}`);
   } catch (err) {
-    return fail(err, pretty);
+    return fail(err, format);
   }
 }
 
 export async function appsCmd(argv, {context}) {
-  const pretty = Boolean(process.stdout.isTTY);
+  let format = process.stdout.isTTY ? 'table' : 'json';
   const sub = argv[0], rest = argv.slice(1);
+  const topUsage = 'cvm apps list|create|fork|token|archive [--format json|table]';
   try {
     if (sub === '--help' || sub === '-h' || sub === 'help') {
-      process.stdout.write('Usage: cvm apps list|create|fork|token|archive\n');
+      process.stdout.write(`Usage: ${topUsage}\n`);
       return 0;
     }
     if (!sub || sub === 'list') {
-      out(await apiReq(context, 'GET', '/api/v1/code/apps'), pretty);
+      const {values, positionals} = parseCLIArgs(sub ? rest : [], {allowPositionals: true}, 'cvm apps list [--format json|table]');
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write('Usage: cvm apps list [--format json|table]\n'); return 0; }
+      if (positionals.length) throw usage('Use: cvm apps list [--format json|table]');
+      out(await apiReq(context, 'GET', '/api/v1/code/apps'), format);
       return 0;
     }
     if (sub === 'create') {
-      const {values, positionals} = parseArgs({
-        args: rest, allowPositionals: true,
+      const line = 'cvm apps create SLUG --kind drive_static|sandbox_port|json_ui [--name NAME] [--drive NAME] [--folder DIR] [--entry FILE] [--computer ID --port N] [--scope S]... [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {
+        allowPositionals: true,
         options: {name: {type: 'string'}, kind: {type: 'string'}, drive: {type: 'string'}, folder: {type: 'string'}, entry: {type: 'string'}, computer: {type: 'string'}, port: {type: 'string'}, scope: {type: 'string', multiple: true}},
-      });
-      if (!positionals[0]) throw usage('Use: cvm apps create SLUG --kind drive_static|sandbox_port|json_ui [--drive NAME] [--computer ID --port N]');
+      }, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1) throw usage(`Use: ${line}`);
+      const port = values.port !== undefined ? parseIntFlag(values.port, '--port', {min: 1, max: 65535}) : undefined;
       out(await apiReq(context, 'POST', '/api/v1/code/apps', {
         slug: positionals[0], name: values.name || positionals[0], kind: values.kind || 'drive_static',
         drive: values.drive || '', drive_folder: values.folder || '', entry_file: values.entry || '',
-        computer_id: values.computer || '', ...(values.port ? {port: Number(values.port)} : {}),
+        computer_id: values.computer || '', ...(port !== undefined ? {port} : {}),
         manifest: {scopes: values.scope ?? ['drive:read']},
-      }), pretty);
+      }), format);
       return 0;
     }
     if (sub === 'fork') {
-      const {values, positionals} = parseArgs({args: rest, allowPositionals: true, options: {name: {type: 'string'}, drive: {type: 'string'}}});
-      if (positionals.length < 2) throw usage('Use: cvm apps fork SOURCE_APP NEW_SLUG [--drive NAME]');
+      const line = 'cvm apps fork SOURCE_APP NEW_SLUG [--name NAME] [--drive NAME] [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {allowPositionals: true, options: {name: {type: 'string'}, drive: {type: 'string'}}}, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 2) throw usage(`Use: ${line}`);
       out(await apiReq(context, 'POST', `/api/v1/code/apps/${encodeURIComponent(positionals[0])}/fork`, {
         slug: positionals[1], name: values.name || '', drive_name: values.drive || '',
-      }), pretty);
+      }), format);
       return 0;
     }
     if (sub === 'token') {
-      const {values, positionals} = parseArgs({args: rest, allowPositionals: true, options: {ttl: {type: 'string'}}});
-      if (!positionals[0]) throw usage('Use: cvm apps token APP [--ttl 3600]');
-      out(await apiReq(context, 'POST', `/api/v1/code/apps/${encodeURIComponent(positionals[0])}/token`, values.ttl ? {ttl_seconds: Number(values.ttl)} : {}), pretty);
+      const line = 'cvm apps token APP [--ttl 3600] [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {allowPositionals: true, options: {ttl: {type: 'string'}}}, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1) throw usage(`Use: ${line}`);
+      const ttl = values.ttl !== undefined ? parseIntFlag(values.ttl, '--ttl', {min: 1, max: 31536000}) : undefined;
+      out(await apiReq(context, 'POST', `/api/v1/code/apps/${encodeURIComponent(positionals[0])}/token`, ttl !== undefined ? {ttl_seconds: ttl} : {}), format);
       return 0;
     }
     if (sub === 'archive') {
-      if (!rest[0]) throw usage('Use: cvm apps archive APP');
-      out(await apiReq(context, 'POST', `/api/v1/code/apps/${encodeURIComponent(rest[0])}/archive`, {}), pretty);
+      const line = 'cvm apps archive APP [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {allowPositionals: true}, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1) throw usage(`Use: ${line}`);
+      out(await apiReq(context, 'POST', `/api/v1/code/apps/${encodeURIComponent(positionals[0])}/archive`, {}), format);
       return 0;
     }
-    throw usage('Use: cvm apps list|create|fork|token|archive');
+    throw usage(`Use: ${topUsage}`);
   } catch (err) {
-    return fail(err, pretty);
+    return fail(err, format);
   }
 }
 
 export async function listenersCmd(argv, {context}) {
-  const pretty = Boolean(process.stdout.isTTY);
+  let format = process.stdout.isTTY ? 'table' : 'json';
   const sub = argv[0], rest = argv.slice(1);
+  const topUsage = 'cvm listeners list|create|pause|resume|ingest|events|stats|delete [--format json|table]';
   try {
     if (sub === '--help' || sub === '-h' || sub === 'help') {
-      process.stdout.write('Usage: cvm listeners list|create|pause|resume|ingest|events|stats|delete\n');
+      process.stdout.write(`Usage: ${topUsage}\n`);
       return 0;
     }
     if (!sub || sub === 'list') {
-      out(await apiReq(context, 'GET', '/api/v1/code/listeners'), pretty);
+      const {values, positionals} = parseCLIArgs(sub ? rest : [], {allowPositionals: true}, 'cvm listeners list [--format json|table]');
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write('Usage: cvm listeners list [--format json|table]\n'); return 0; }
+      if (positionals.length) throw usage('Use: cvm listeners list [--format json|table]');
+      out(await apiReq(context, 'GET', '/api/v1/code/listeners'), format);
       return 0;
     }
     if (sub === 'create') {
-      const {values, positionals} = parseArgs({
-        args: rest, allowPositionals: true,
+      const line = 'cvm listeners create NAME --source webhook --target-kind room_post|session_wake|deployment|workflow --target ID [--filter JSON] [--filter-kind KIND] [--ttl SECONDS] [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {
+        allowPositionals: true,
         options: {source: {type: 'string'}, filter: {type: 'string'}, 'filter-kind': {type: 'string'}, target: {type: 'string'}, 'target-kind': {type: 'string'}, ttl: {type: 'string'}},
-      });
-      if (!positionals[0] || !values.target || !values['target-kind']) {
-        throw usage('Use: cvm listeners create NAME --source webhook --target-kind room_post|session_wake|deployment|workflow --target ID [--filter JSON] [--ttl SECONDS]');
+      }, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1 || !values.target || !values['target-kind']) {
+        throw usage(`Use: ${line}`);
       }
+      const filterSpec = values.filter !== undefined ? parseJSONFlag(values.filter, '--filter') : {};
+      const ttl = values.ttl !== undefined ? parseIntFlag(values.ttl, '--ttl', {min: 1, max: 31536000}) : undefined;
       out(await apiReq(context, 'POST', '/api/v1/code/listeners', {
         name: positionals[0], source_kind: values.source || 'webhook', filter_kind: values['filter-kind'] || 'expression',
-        filter_spec: values.filter ? JSON.parse(values.filter) : {},
+        filter_spec: filterSpec,
         target_kind: values['target-kind'], target_id: values.target,
-        ...(values.ttl ? {ttl_seconds: Number(values.ttl)} : {}),
-      }), pretty);
+        ...(ttl !== undefined ? {ttl_seconds: ttl} : {}),
+      }), format);
       return 0;
     }
     if (sub === 'pause' || sub === 'resume') {
-      if (!rest[0]) throw usage(`Use: cvm listeners ${sub} NAME`);
-      out(await apiReq(context, 'POST', `/api/v1/code/listeners/${encodeURIComponent(rest[0])}/${sub}`, {}), pretty);
+      const line = `cvm listeners ${sub} NAME [--format json|table]`;
+      const {values, positionals} = parseCLIArgs(rest, {allowPositionals: true}, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1) throw usage(`Use: ${line}`);
+      out(await apiReq(context, 'POST', `/api/v1/code/listeners/${encodeURIComponent(positionals[0])}/${sub}`, {}), format);
       return 0;
     }
     if (sub === 'stats' || sub === 'events') {
-      if (!rest[0]) throw usage(`Use: cvm listeners ${sub} NAME`);
-      out(await apiReq(context, 'GET', `/api/v1/code/listeners/${encodeURIComponent(rest[0])}/${sub}`), pretty);
+      const line = `cvm listeners ${sub} NAME [--format json|table]`;
+      const {values, positionals} = parseCLIArgs(rest, {allowPositionals: true}, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1) throw usage(`Use: ${line}`);
+      out(await apiReq(context, 'GET', `/api/v1/code/listeners/${encodeURIComponent(positionals[0])}/${sub}`), format);
       return 0;
     }
     if (sub === 'ingest') {
-      if (rest.length < 2) throw usage('Use: cvm listeners ingest NAME JSON_PAYLOAD');
-      out(await apiReq(context, 'POST', `/api/v1/code/listeners/${encodeURIComponent(rest[0])}/ingest`, JSON.parse(rest.slice(1).join(' '))), pretty);
+      const line = 'cvm listeners ingest NAME JSON_PAYLOAD [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {allowPositionals: true}, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length < 2) throw usage(`Use: ${line}`);
+      const payload = parseJSONFlag(positionals.slice(1).join(' '), 'JSON_PAYLOAD');
+      out(await apiReq(context, 'POST', `/api/v1/code/listeners/${encodeURIComponent(positionals[0])}/ingest`, payload), format);
       return 0;
     }
     if (sub === 'delete') {
-      if (!rest[0]) throw usage('Use: cvm listeners delete NAME');
-      out(await apiReq(context, 'DELETE', `/api/v1/code/listeners/${encodeURIComponent(rest[0])}`), pretty);
+      const line = 'cvm listeners delete NAME [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {allowPositionals: true}, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1) throw usage(`Use: ${line}`);
+      out(await apiReq(context, 'DELETE', `/api/v1/code/listeners/${encodeURIComponent(positionals[0])}`), format);
       return 0;
     }
-    throw usage('Use: cvm listeners list|create|pause|resume|ingest|events|stats|delete');
+    throw usage(`Use: ${topUsage}`);
   } catch (err) {
-    return fail(err, pretty);
+    return fail(err, format);
   }
 }
 
 export async function workflowsCmd(argv, {context}) {
-  const pretty = Boolean(process.stdout.isTTY);
+  let format = process.stdout.isTTY ? 'table' : 'json';
   const sub = argv[0], rest = argv.slice(1);
+  const topUsage = 'cvm workflows list|create|run|get [--format json|table]\nControl-plane workflow/agent operations: cvm workflows list_agents|create_agent|get_agent|update_agent|update|list_fingerprints';
   try {
     if (sub === '--help' || sub === '-h' || sub === 'help') {
-      process.stdout.write('Usage: cvm workflows list|create|run|get\n');
+      process.stdout.write(`Usage: ${topUsage}\n`);
       return 0;
     }
     if (!sub || sub === 'list') {
-      out(await apiReq(context, 'GET', '/api/v1/code/workflows'), pretty);
+      const {values, positionals} = parseCLIArgs(sub ? rest : [], {allowPositionals: true}, 'cvm workflows list [--format json|table]');
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write('Usage: cvm workflows list [--format json|table]\n'); return 0; }
+      if (positionals.length) throw usage('Use: cvm workflows list [--format json|table]');
+      out(await apiReq(context, 'GET', '/api/v1/code/workflows'), format);
       return 0;
     }
     if (sub === 'create') {
-      const {values, positionals} = parseArgs({
-        args: rest, allowPositionals: true,
-        options: {runtime: {type: 'string'}, drive: {type: 'string'}, path: {type: 'string'}, description: {type: 'string'}},
-      });
-      if (!positionals[0]) throw usage('Use: cvm workflows create NAME [--runtime typescript|python|go] [--drive NAME --path FILE]');
-      out(await apiReq(context, 'POST', '/api/v1/code/workflows', {
-        name: positionals[0], runtime: values.runtime || 'typescript', source_drive: values.drive || '', source_path: values.path || '', description: values.description || '',
-      }), pretty);
+      const line = 'cvm workflows create NAME [--project UUID] [--runtime declarative|typescript|python|go] [--manifest JSON|@FILE] [--entry-code FILE] [--drive NAME --path FILE] [--description TEXT] [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {
+        allowPositionals: true,
+        options: {
+          project: {type: 'string'},
+          runtime: {type: 'string'},
+          drive: {type: 'string'},
+          path: {type: 'string'},
+          description: {type: 'string'},
+          manifest: {type: 'string'},
+          'entry-code': {type: 'string'},
+        },
+      }, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1) throw usage(`Use: ${line}`);
+      if (values.project !== undefined && !UUID_RE.test(values.project)) {
+        throw usage('--project must be a valid project UUID.');
+      }
+      const runtime = values.runtime || 'declarative';
+      if (!WORKFLOW_RUNTIMES.includes(runtime)) {
+        throw usage(`--runtime must be one of: ${WORKFLOW_RUNTIMES.join(', ')}.`);
+      }
+      let manifest;
+      if (values.manifest !== undefined) {
+        const rawManifest = values.manifest.startsWith('@')
+          ? readTextFileFlag(values.manifest.slice(1), '--manifest')
+          : values.manifest;
+        manifest = parseJSONFlag(rawManifest, '--manifest');
+      }
+      let entryCode = values['entry-code'] !== undefined ? readTextFileFlag(values['entry-code'], '--entry-code') : undefined;
+      // runDeclarativeWorkflow executes steps from entry_code; populate it from --manifest when omitted.
+      if (runtime === 'declarative' && entryCode === undefined && manifest !== undefined) {
+        entryCode = JSON.stringify(manifest);
+      }
+      const resolvedCtx = await context();
+      const projectId = values.project || resolvedCtx.projectId || '';
+      out(await apiReq(async () => resolvedCtx, 'POST', '/api/v1/code/workflows', {
+        name: positionals[0],
+        runtime,
+        ...(projectId ? {project_id: projectId} : {}),
+        source_drive: values.drive || '',
+        source_path: values.path || '',
+        description: values.description || '',
+        ...(manifest !== undefined ? {manifest} : {}),
+        ...(entryCode !== undefined ? {entry_code: entryCode} : {}),
+      }), format);
       return 0;
     }
     if (sub === 'run') {
-      const {values, positionals} = parseArgs({args: rest, allowPositionals: true, options: {input: {type: 'string'}, 'idempotency-key': {type: 'string'}}});
-      if (!positionals[0]) throw usage('Use: cvm workflows run NAME [--input JSON]');
+      const line = 'cvm workflows run NAME [--input JSON] [--idempotency-key KEY] [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {allowPositionals: true, options: {input: {type: 'string'}, 'idempotency-key': {type: 'string'}}}, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1) throw usage(`Use: ${line}`);
+      const input = values.input !== undefined ? parseJSONFlag(values.input, '--input') : undefined;
       out(await apiReq(context, 'POST', `/api/v1/code/workflows/${encodeURIComponent(positionals[0])}/runs`, {
-        ...(values.input ? {input: JSON.parse(values.input)} : {}),
+        ...(input !== undefined ? {input} : {}),
         ...(values['idempotency-key'] ? {idempotency_key: values['idempotency-key']} : {}),
-      }), pretty);
+      }), format);
       return 0;
     }
     if (sub === 'get') {
-      if (!rest[0]) throw usage('Use: cvm workflows get RUN_ID');
-      out(await apiReq(context, 'GET', `/api/v1/code/workflows/runs/${encodeURIComponent(rest[0])}`), pretty);
+      const line = 'cvm workflows get RUN_ID [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {allowPositionals: true}, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1) throw usage(`Use: ${line}`);
+      out(await apiReq(context, 'GET', `/api/v1/code/workflows/runs/${encodeURIComponent(positionals[0])}`), format);
       return 0;
     }
-    throw usage('Use: cvm workflows list|create|run|get');
+    throw usage(`Use: ${topUsage}`);
   } catch (err) {
-    return fail(err, pretty);
+    return fail(err, format);
   }
 }
 
 export async function poolsCmd(argv, {context}) {
-  const pretty = Boolean(process.stdout.isTTY);
+  let format = process.stdout.isTTY ? 'table' : 'json';
   const sub = argv[0], rest = argv.slice(1);
+  const topUsage = 'cvm pools list|create|computers|archive [--format json|table]';
   try {
     if (sub === '--help' || sub === '-h' || sub === 'help') {
-      process.stdout.write('Usage: cvm pools list|create|computers|archive\n');
+      process.stdout.write(`Usage: ${topUsage}\n`);
       return 0;
     }
     if (!sub || sub === 'list') {
-      out(await apiReq(context, 'GET', '/api/v1/code/computer-pools'), pretty);
+      const {values, positionals} = parseCLIArgs(sub ? rest : [], {allowPositionals: true}, 'cvm pools list [--format json|table]');
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write('Usage: cvm pools list [--format json|table]\n'); return 0; }
+      if (positionals.length) throw usage('Use: cvm pools list [--format json|table]');
+      out(await apiReq(context, 'GET', '/api/v1/code/computer-pools'), format);
       return 0;
     }
     if (sub === 'create') {
-      const {values, positionals} = parseArgs({
-        args: rest, allowPositionals: true,
+      const line = 'cvm pools create NAME [--size 2cpu-4gb] [--network internet|none] [--min-warm 2] [--max-size 16] [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {
+        allowPositionals: true,
         options: {size: {type: 'string'}, network: {type: 'string'}, 'min-warm': {type: 'string'}, 'max-size': {type: 'string'}},
-      });
-      if (!positionals[0]) throw usage('Use: cvm pools create NAME [--size 2cpu-4gb] [--min-warm 2] [--max-size 16]');
+      }, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1) throw usage(`Use: ${line}`);
+      const minWarm = values['min-warm'] !== undefined ? parseIntFlag(values['min-warm'], '--min-warm', {min: 0, max: 10000}) : 0;
+      const maxSize = values['max-size'] !== undefined ? parseIntFlag(values['max-size'], '--max-size', {min: 1, max: 10000}) : 16;
+      if (minWarm > maxSize) throw usage('--min-warm cannot exceed --max-size.');
       out(await apiReq(context, 'POST', '/api/v1/code/computer-pools', {
         name: positionals[0], size: values.size || '2cpu-4gb', network: values.network || 'internet',
-        min_warm: values['min-warm'] ? Number(values['min-warm']) : 0,
-        max_size: values['max-size'] ? Number(values['max-size']) : 16,
-      }), pretty);
+        min_warm: minWarm,
+        max_size: maxSize,
+      }), format);
       return 0;
     }
     if (sub === 'computers') {
-      const {values} = parseArgs({args: rest, options: {scope: {type: 'string'}}});
+      const line = 'cvm pools computers [--scope SCOPE] [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {allowPositionals: true, options: {scope: {type: 'string'}}}, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length) throw usage(`Use: ${line}`);
       const qs = values.scope ? `?scope=${encodeURIComponent(values.scope)}` : '';
-      out(await apiReq(context, 'GET', `/api/v1/code/computers/unified${qs}`), pretty);
+      out(await apiReq(context, 'GET', `/api/v1/code/computers/unified${qs}`), format);
       return 0;
     }
     if (sub === 'archive') {
-      if (!rest[0]) throw usage('Use: cvm pools archive POOL');
-      out(await apiReq(context, 'POST', `/api/v1/code/computer-pools/${encodeURIComponent(rest[0])}/archive`, {}), pretty);
+      const line = 'cvm pools archive POOL [--format json|table]';
+      const {values, positionals} = parseCLIArgs(rest, {allowPositionals: true}, line);
+      format = resolveFormat(values);
+      if (values.help) { process.stdout.write(`Usage: ${line}\n`); return 0; }
+      if (positionals.length !== 1) throw usage(`Use: ${line}`);
+      out(await apiReq(context, 'POST', `/api/v1/code/computer-pools/${encodeURIComponent(positionals[0])}/archive`, {}), format);
       return 0;
     }
-    throw usage('Use: cvm pools list|create|computers|archive');
+    throw usage(`Use: ${topUsage}`);
   } catch (err) {
-    return fail(err, pretty);
+    return fail(err, format);
   }
 }

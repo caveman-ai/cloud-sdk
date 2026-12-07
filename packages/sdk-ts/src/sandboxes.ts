@@ -19,10 +19,13 @@ import {SandboxesAPI, sandboxErrorPrefixes, sandboxReasons, sandboxRoutes, sandb
   type SandboxErrorCode, type SandboxRoute, type SandboxState, type SandboxStreamErrorCode} from './sandboxes.generated.js';
 
 export * from './sandboxes.generated.js';
+export * from './sandboxes_parity.js';
+export * from './auto_setup.js';
+export { SandboxHandle, type EasySandboxAuth, type RunCommandOptions, type RunCommandResult, type SandboxOpenOptions, type SecretBinding } from './easy.js';
 export {CloudError} from './cloud.js';
 
 export interface SandboxesOptions {
-  /** The Cloud API origin, such as https://app.caveman.so. */
+  /** The Cloud API origin, such as https://api.caveman.so. */
   controlURL: string;
   /** An organization's code:run key (cave_live_...): it acts as its service account. */
   apiKey: string;
@@ -341,8 +344,31 @@ export class Sandboxes extends SandboxesAPI {
           ...(body === undefined ? {} : {body: JSON.stringify(body)}),
         });
         status = response.status;
-        const text = await response.text();
-        if (text.length > maxBytes) throw new SandboxError('cave_response_too_large', 'The response is larger than this SDK reads.', status);
+        const contentLength = Number(response.headers.get('content-length'));
+        if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+          void response.body?.cancel().catch(() => undefined);
+          throw new SandboxError('cave_response_too_large', 'The response is larger than this SDK reads.', status);
+        }
+        let text: string;
+        const reader = response.body?.getReader?.();
+        if (reader) {
+          const chunks: Uint8Array[] = [];
+          let total = 0;
+          for (;;) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > maxBytes) {
+              await Promise.resolve(reader.cancel()).catch(() => undefined);
+              throw new SandboxError('cave_response_too_large', 'The response is larger than this SDK reads.', status);
+            }
+            chunks.push(value);
+          }
+          text = new TextDecoder().decode(concat(chunks));
+        } else {
+          text = await response.text();
+          if (encode(text).length > maxBytes) throw new SandboxError('cave_response_too_large', 'The response is larger than this SDK reads.', status);
+        }
         let parsed: unknown;
         try { parsed = text ? JSON.parse(text) : undefined; } catch { parsed = undefined; }
         if (response.ok) {
@@ -856,10 +882,17 @@ function refusal(status: number, body: string, retryAfter?: string): SandboxExec
   return new SandboxExecError(code, message, status);
 }
 
-/** A path a file operation takes: absolute, no NUL byte, at most sandboxStream.files.max_path bytes. */
+/** A path a file operation takes: absolute, no NUL byte, no '..' segments, at most sandboxStream.files.max_path bytes. */
 function checkPath(path: unknown): void {
-  if (typeof path !== 'string' || !path.startsWith('/') || path.includes('\0') || encode(path).length > sandboxStream.files.max_path)
-    throw new SandboxFileError('cave_bad_request', `A sandbox's path is absolute, with no NUL byte, at most ${sandboxStream.files.max_path} bytes.`);
+  if (
+    typeof path !== 'string' ||
+    !path.startsWith('/') ||
+    path.includes('\0') ||
+    path.split('/').includes('..') ||
+    encode(path).length > sandboxStream.files.max_path
+  ) {
+    throw new SandboxFileError('cave_bad_request', `A sandbox's path is absolute, with no NUL byte or '..' segment, at most ${sandboxStream.files.max_path} bytes.`);
+  }
 }
 
 /** A text message of a files or dial stream, read as JSON. */

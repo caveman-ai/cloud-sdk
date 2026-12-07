@@ -4428,7 +4428,7 @@
         "operationId": "getInboxItems",
         "description": "GET /api/v1/inbox/items on the Caveman Cloud control plane. Requires the inbox:read scope. Exposed to autonomous agents as the list action of the caveman_inbox tool (read access). What Caveman noticed, did, and needs decided — the organization's decision queue.",
         "x-caveman-operation": "inbox.list",
-        "x-caveman-operation-contract": "4b0bddefebcf8ac60ed9c863741529110f3f9edfa572fcc3b15e5de79cf872b4",
+        "x-caveman-operation-contract": "b01ed5cacf36143b553fae72ce7e8235a887b9a10113d73577e256617eae9ed6",
         "parameters": [
           {
             "name": "cursor",
@@ -4540,7 +4540,7 @@
         "operationId": "postInboxItems",
         "description": "POST /api/v1/inbox/items on the Caveman Cloud control plane. Requires the inbox:write scope. Exposed to autonomous agents as the emit action of the caveman_inbox_write tool (write access). Emit an inbox item from an agent run, and archive/resolve/act on items.",
         "x-caveman-operation": "inbox.emit",
-        "x-caveman-operation-contract": "82a71000ba5d37791032b8ec724fd4d6b11fa92e749517ff7b4c714bbae1321a",
+        "x-caveman-operation-contract": "886df924fcf419832641f3310502c05ff7a211d84ae18ebf50aa8944d831fd68",
         "requestBody": {
           "required": true,
           "content": {
@@ -4661,7 +4661,7 @@
         "operationId": "getInboxItemsItemId",
         "description": "GET /api/v1/inbox/items/{itemId} on the Caveman Cloud control plane. Requires the inbox:read scope. Exposed to autonomous agents as the get action of the caveman_inbox tool (read access). What Caveman noticed, did, and needs decided — the organization's decision queue.",
         "x-caveman-operation": "inbox.get",
-        "x-caveman-operation-contract": "3c013fb502349967bd801aeb01139610050505cd82a88d9d9edd0d34abb29d80",
+        "x-caveman-operation-contract": "e89b68e8160c10f17a00a3d42a143ee4da767775f6b4c4fd0a40d233f1fe9d81",
         "parameters": [],
         "security": [
           {
@@ -4719,7 +4719,7 @@
         "operationId": "postInboxItemsItemIdActionsActionKey",
         "description": "POST /api/v1/inbox/items/{itemId}/actions/{actionKey} on the Caveman Cloud control plane. Requires the inbox:write scope. Exposed to autonomous agents as the act action of the caveman_inbox_write tool (write access). Emit an inbox item from an agent run, and archive/resolve/act on items.",
         "x-caveman-operation": "inbox.act",
-        "x-caveman-operation-contract": "d6bdc51b4e82cd175b8d2fffe21196052f02f489af4cf1a73845e82ce5a7ced7",
+        "x-caveman-operation-contract": "8de16b00ef1c9f52fa97efecbda904ddfb16d1c2a2386405c75456aaac1977e7",
         "parameters": [],
         "security": [
           {
@@ -46908,6 +46908,11 @@
                     "type": "string",
                     "format": "uuid",
                     "description": "As POST /code/sessions takes it: the project whose gateway key the session of a deployment of an agent with no sandbox runs on. A person's wins over the project of the service account that made the deployment; a code:run key may name only its own account's."
+                  },
+                  "gateway_project_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Preferred gateway project for a pooled session when project_id is absent. Uses the same authorization as project_id. Computer-backed deployments do not use this preference."
                   },
                   "subject": {
                     "type": "object",
