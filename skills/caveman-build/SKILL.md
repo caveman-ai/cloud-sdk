@@ -3,7 +3,7 @@ name: caveman-build
 description: >
   Master guide for building anything on Caveman Cloud: Agents (AGENT.md),
   Deployments, Durable Sessions, Connectors, Firecracker Sandboxes and Pools,
-  Drives, Human Gates, Rooms, Listeners, Workflows, Tenant Apps, Evals, Router,
+  Drives, Human Gates, Rooms, Listeners, Workflows, Tenant Apps, Stacks, Evals, Router,
   and TypeScript, Python, and Go SDKs.
 ---
 
@@ -38,6 +38,7 @@ CI / servers: set `CAVE_API_URL` (`https://api.caveman.so`) and `CAVE_TOKEN`
 | Zero-token webhook/event wakeups | **Listener** | `cvm listeners create` | `caveman-listeners` |
 | Code-first durable steps & awakeables | **Workflow** | `cvm workflows create` | `caveman-workflows` |
 | Isolated UI embedded in Rooms or Inbox | **App** | `cvm apps create` | `caveman-apps` |
+| Whole system as files in Git | **Stack** | `cvm stack plan` | `caveman-stacks` |
 | Regression gates, baselines, CI checks | **Evals** | `cvm evals init` / `cvm evals ci` | `caveman-cloud-evals` |
 | Gateway routing, traces, spend, SQL | **Gateway + Telemetry** | `cvm setup show` / `cvm sql --schema` | `caveman-setup`, `caveman-sql` |
 
@@ -64,6 +65,9 @@ Loop: `cvm agent dev` (hot reload + `.caveman/drives/`) -> `cvm deploy --dry-run
 
 ### D. Code-first durable workflow
 Register via `cvm workflows create` and run via `Workflows.execute`: wrap side effects in `ctx.step(key, {effect}, fn)` so crashes replay cached results from the Session step ledger without repeating `external` calls, and park at zero compute with `ctx.sleep`, `ctx.waitForSensor`, or `ctx.waitForApproval`.
+
+### E. Whole system in Git
+`cvm stack export` -> commit -> `cvm stack plan` -> `cvm stack apply`; a person approves widening changes.
 
 ## 4. SDK surface map (TypeScript, Python, Go)
 

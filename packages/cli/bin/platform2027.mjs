@@ -98,6 +98,7 @@ const STANDALONE_SKILLS = [
   'caveman-apps',
   'caveman-listeners',
   'caveman-workflows',
+  'caveman-stacks',
 ];
 
 const SKILL_ALIASES = {
@@ -118,6 +119,8 @@ const SKILL_ALIASES = {
   listeners: 'caveman-listeners',
   workflow: 'caveman-workflows',
   workflows: 'caveman-workflows',
+  stack: 'caveman-stacks',
+  stacks: 'caveman-stacks',
 };
 
 export async function skillsCmd(argv) {
@@ -135,7 +138,7 @@ export async function skillsCmd(argv) {
         options: {dir: {type: 'string'}},
       });
       const target = positionals[0];
-      if (!target) throw usage('Use: cvm skills add <build|sandbox|drive|rooms|deploy|apps|listeners|workflows|all> [--dir PATH]');
+      if (!target) throw usage('Use: cvm skills add <build|sandbox|drive|rooms|deploy|apps|listeners|workflows|stacks|all> [--dir PATH]');
       const wanted = target === 'all' ? STANDALONE_SKILLS : [SKILL_ALIASES[target] ?? target];
       const distSkills = fileURLToPath(new URL('../dist/skills', import.meta.url));
       const repoSkills = fileURLToPath(new URL('../../skills', import.meta.url));

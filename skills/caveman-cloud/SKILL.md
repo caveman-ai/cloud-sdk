@@ -45,6 +45,7 @@ cvm monitors list                                 # cvm <family> <verb>
 | Tenant Apps | `cvm apps list` | caveman-apps |
 | Event Listeners | `cvm listeners list` | caveman-listeners |
 | Durable Workflows | `cvm workflows list` | caveman-workflows |
+| Agent Stacks (infra as code) | `cvm stack list` | caveman-stacks |
 | Set up repo / connect | `cvm setup show` | caveman-onboard |
 | Connect an agent | `cvm context show` | caveman-cloud-connect |
 | Record traffic | `cvm setup show` | caveman-setup |

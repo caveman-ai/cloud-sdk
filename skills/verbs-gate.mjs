@@ -50,6 +50,8 @@ const CVM_OWN_COMMANDS = [
   "listeners.list", "listeners.create", "listeners.pause", "listeners.resume", "listeners.ingest", "listeners.events", "listeners.stats", "listeners.delete",
   "workflows.list", "workflows.create", "workflows.run", "workflows.get",
   "pools.list", "pools.create", "pools.computers", "pools.archive",
+  "stack.export", "stack.plan", "stack.apply", "stack.status", "stack.approve", "stack.rollback",
+  "stack.pause", "stack.resume", "stack.list", "stack.revisions",
 ];
 
 // Derive every surface a skill may reference. `errors` is non-empty when a

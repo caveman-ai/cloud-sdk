@@ -524,6 +524,16 @@
       "suites": [
         "cvm"
       ]
+    },
+    {
+      "id": "caveman-stacks",
+      "summary": "Declare Drives, pools, Rooms, Listeners, Apps, Workflows and Deployments in Git and plan, apply, approve and roll them back via cvm stack.",
+      "delivery": [
+        "cli"
+      ],
+      "suites": [
+        "cvm"
+      ]
     }
   ],
   "suites": {
@@ -583,7 +593,8 @@
       "caveman-deploy",
       "caveman-apps",
       "caveman-listeners",
-      "caveman-workflows"
+      "caveman-workflows",
+      "caveman-stacks"
     ]
   }
 }
