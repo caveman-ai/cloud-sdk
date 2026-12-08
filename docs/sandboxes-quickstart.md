@@ -1,21 +1,8 @@
-# Sandboxes quickstart (draft)
+# Sandboxes quickstart
 
-Draft of 2026-11-19, with no authority: the code and its tests decide. It becomes the console's docs page
-`cloud/web/app/docs/sandboxes/page.mdx` (an entry in `cloud/web/lib/docs-nav.ts`, then
-`make generate-markdown-routes`) once an installation outside local may turn sandboxes on
-(`computers.api.enabled`: production refuses it until the founder rules on WAVE4's calls 1 to 4, and
-any install but a local one refuses the Firecracker fleet it needs until C call 1). It cannot go to docs.caveman.so: that
-site documents public capabilities only, and sandboxes are Caveman Cloud's.
+> **Invite-only preview on hosted Cloud.** Bare Firecracker sandboxes are enabled per invited organization on hosted Caveman Cloud, or on self-hosted installations with the sandbox API enabled.
 
-Every snippet below is the body of an end-to-end test that runs against a real control-api and relay
-(`Caveman Cloud API`); `public/cloud-cli/tests/sandbox.test.mjs` fails when a
-snippet here and its test part ways. Each test's own variables (`api`, `relay`, `key`) are set at the top
-of each snippet.
-
-A sandbox is a computer in Caveman Cloud with nothing of Caveman inside it. You make one, run commands
-in it from outside, take snapshots of it and make new sandboxes from them, put it to sleep and delete
-it. Each is made and used with an organization's `code:run` key, which acts as its service account and
-sees only the sandboxes that service account made.
+A sandbox is an isolated Firecracker computer in Caveman Cloud with zero provider or user credentials inside it. You create one, run commands in it from outside, take snapshots, fork new sandboxes from them, put it to sleep, and delete it. Each sandbox is created and operated with an organization's `code:run` key, which acts as its service account and sees only the sandboxes that service account created.
 
 ## 1. Install
 
@@ -24,7 +11,7 @@ sees only the sandboxes that service account made.
 | CLI | `npm i -g @caveman-ai/cloud` (the `cvm` command) |
 | TypeScript | `npm i @caveman-ai/sdk` (Node 22.13 or later; import `@caveman-ai/sdk/sandboxes`) |
 | Python | `pip install https://github.com/caveman-ai/cloud-sdk/releases/download/v2.0.0/caveman_sdk-2.0.0-py3-none-any.whl` (3.13 or later; `from caveman_cloud import Sandboxes`) |
-| Go | package `github.com/JuliusBrussee/caveman/sdk/go`; not yet a published module release: use the `public` module of a Caveman Cloud checkout |
+| Go | `go get github.com/caveman-ai/sdk-go` |
 
 ## 2. Authenticate
 
