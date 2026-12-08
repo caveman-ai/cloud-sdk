@@ -63,7 +63,7 @@ async function command(argv,{options,usage:line,summary,what},body){
 }
 const client=async(context,timeout=30000)=>new CloudClient({...await context(),timeout});
 // Pads columns two spaces apart.
-const table=rows=>{
+export const table=rows=>{
  const widths=rows.reduce((w,row)=>row.map((cell,i)=>Math.max(w[i]??0,String(cell).length)),[]);
  return rows.map(row=>row.map((cell,i)=>i===row.length-1?String(cell):String(cell).padEnd(widths[i])).join('  ').trimEnd()).join('\n')+'\n';
 };

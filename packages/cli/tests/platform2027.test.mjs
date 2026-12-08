@@ -26,6 +26,7 @@ test('cvm skills list shows all standalone 30-second primitive skills', () => {
     'caveman-apps',
     'caveman-listeners',
     'caveman-workflows',
+    'caveman-stacks',
   ]) {
     assert.match(res.stdout, new RegExp(id));
   }

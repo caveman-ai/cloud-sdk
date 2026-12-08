@@ -319,8 +319,9 @@ const commands=[
  {id:'listeners',usage:'cvm listeners <list|create|pause|resume|ingest|events|stats|delete>',summary:'Dynamic agent-authored event listeners with deterministic predicate filters and TTL expiry.'},
  {id:'workflows',usage:'cvm workflows <list|create|run|get>',summary:'Code-defined durable workflows riding on the shared Session step-ledger and awakeables.'},
  {id:'pools',usage:'cvm pools <list|create|computers|archive>',summary:'N:M org computer pools and unified Cloud + local Mac computer inventory.'},
+ {id:'stack',usage:'cvm stack <export|plan|apply|status|approve|rollback|pause|resume|list|revisions> [ARGS]',summary:'Agent Stacks, infrastructure as code for agents: declare Drives, pools, Rooms, Listeners, Apps, Workflows and Deployments in Git; plan with a taint and spend proof, apply all or nothing, hold widening changes for a person, roll back by revision.'},
  {id:'key.quick',usage:'cvm key quick [--days 30] [--print]',summary:'Idempotently bootstrap a personal 30-day code:run key from your cvm login for 30-second sandbox/SDK access.'},
- {id:'skills.add',usage:'cvm skills <list | add build|sandbox|drive|rooms|deploy|apps|listeners|workflows|all>',summary:'Install focused standalone Caveman skills into Claude Code and Agent Skills directories.'},
+ {id:'skills.add',usage:'cvm skills <list | add build|sandbox|drive|rooms|deploy|apps|listeners|workflows|stacks|all>',summary:'Install focused standalone Caveman skills into Claude Code and Agent Skills directories.'},
 ];
 const argv=process.argv.slice(2);
 // What only the operation form of `evals validate` and `evals run` takes.
@@ -401,6 +402,9 @@ if(argv[0]==='--version'||argv[0]==='-v'){
 }else if(argv[0]==='room'){
  const {room}=await import('./rooms.mjs');
  process.exitCode=await room(argv.slice(1),{context});
+}else if(argv[0]==='stack'){
+ const {stack}=await import('./stack.mjs');
+ process.exitCode=await stack(argv.slice(1),{context});
 }else if(['apps','listeners','workflows','pools','key','skills'].includes(argv[0])){
  const p27=await import('./platform2027.mjs');
  const map={apps:p27.appsCmd,listeners:p27.listenersCmd,workflows:p27.workflowsCmd,pools:p27.poolsCmd,key:p27.keyCmd,skills:p27.skillsCmd};

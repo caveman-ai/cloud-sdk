@@ -40,13 +40,13 @@ try{
    'templates/ts-tools/AGENT.md',
    'templates/ts-tools/tools/prorate_refund.mjs',
   ];
-  for(const file of ['bin/ci.mjs','bin/evals.mjs','bin/agent-build.mjs','bin/agent-init.mjs',...templates,'bin/deploy.mjs','bin/drive.mjs','bin/connect.mjs','bin/sandbox.mjs','dist/criterion-registry.json','dist/sandboxes.mjs'])assert.ok(shipped.includes(file),`npm tarball lacks ${file}: add it to "files" in package.json`);
+  for(const file of ['bin/ci.mjs','bin/evals.mjs','bin/agent-build.mjs','bin/agent-init.mjs',...templates,'bin/deploy.mjs','bin/drive.mjs','bin/connect.mjs','bin/sandbox.mjs','bin/stack.mjs','dist/criterion-registry.json','dist/sandboxes.mjs'])assert.ok(shipped.includes(file),`npm tarball lacks ${file}: add it to "files" in package.json`);
   // The skill `cvm setup` installs: the registry's cvm suite, entry first.
   const [entry,...references]=JSON.parse(await readFile(join(packageDirectory,'..','skills','registry.json'),'utf8')).suites.cvm;
   assert.equal(entry,'caveman-cloud');
   const skill=['dist/skills/caveman-cloud/SKILL.md',...references.map(id=>`dist/skills/caveman-cloud/references/${id}.md`)];
   assert.deepEqual(shipped.sort(),[
-   'LICENSE','README.md','bin/agent-build.mjs','bin/agent-init.mjs','bin/agents.mjs','bin/ci.mjs','bin/connect.mjs','bin/cvm.mjs','bin/deploy.mjs','bin/drive.mjs','bin/evals.mjs','bin/sandbox.mjs','bin/setup.mjs','bin/tui.mjs','dist/cloud-client.mjs','dist/cloud-mcp.mjs','dist/criterion-registry.json','dist/sandboxes.mjs','package.json',...templates,...skill,
+   'LICENSE','README.md','bin/agent-build.mjs','bin/agent-init.mjs','bin/agents.mjs','bin/ci.mjs','bin/connect.mjs','bin/cvm.mjs','bin/deploy.mjs','bin/drive.mjs','bin/evals.mjs','bin/sandbox.mjs','bin/setup.mjs','bin/stack.mjs','bin/tui.mjs','dist/cloud-client.mjs','dist/cloud-mcp.mjs','dist/criterion-registry.json','dist/sandboxes.mjs','package.json',...templates,...skill,
   ].sort(),'npm tarball must contain only the reviewed client files, templates, and the Caveman Cloud skill');
  for(const file of ['dist/cloud-client.mjs','dist/cloud-mcp.mjs','dist/sandboxes.mjs']){
   const bundle=await readFile(join(packageDirectory,file),'utf8');
