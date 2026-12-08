@@ -102,7 +102,7 @@ async function archivedName(api,name,error){
  if(error?.code!=='cave_conflict')throw error;
  let archived=[];
  try{archived=(await api.request('/api/v1/code/agents?archived=true')).agents??[];}catch{throw error;}
- if(archived.some(agent=>agent?.name===name&&agent.archived_at))throw own('cave_code_agent_archived',`The agent ${name} is archived, so its name is taken. Deploy under another agent name: set name in AGENT.md's frontmatter.`,4);
+ if(archived.some(agent=>agent?.name===name&&agent.archived_at))throw own('cave_code_agent_archived',`The agent ${name} is archived, so its name is taken. Deploy under another agent name: set name in agent.json (or AGENT.md).`,4);
  throw error;
 }
 
