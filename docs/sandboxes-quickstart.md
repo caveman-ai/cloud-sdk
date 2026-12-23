@@ -11,7 +11,7 @@ A sandbox is an isolated Firecracker computer in Caveman Cloud with zero provide
 | CLI | `npm i -g @caveman-ai/cloud` (the `cvm` command) |
 | TypeScript | `npm i @caveman-ai/sdk` (Node 22.13 or later; import `@caveman-ai/sdk/sandboxes`) |
 | Python | `pip install https://github.com/caveman-ai/cloud-sdk/releases/download/v2.0.0/caveman_sdk-2.0.0-py3-none-any.whl` (3.13 or later; `from caveman_cloud import Sandboxes`) |
-| Go | `go get github.com/caveman-ai/sdk-go` |
+| Go | Install from source: clone this repository and add `replace github.com/caveman-ai/sdk-go => ../cloud-sdk/go` ([steps](sdk-go.mdx)) |
 
 ## 2. Authenticate
 
@@ -71,7 +71,7 @@ sandboxes.delete(box["id"])
 
 <!-- snippet: go -->
 ```go
-// import cavemancloud "github.com/JuliusBrussee/caveman/sdk/go"
+// import cavemancloud "github.com/caveman-ai/sdk-go"
 api, relay, key := os.Getenv("CAVE_API_URL"), os.Getenv("CAVE_RELAY_URL"), os.Getenv("CAVE_TOKEN")
 check := func(err error) {
 	if err != nil {
