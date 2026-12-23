@@ -118,7 +118,7 @@ Generated typed resources cover the reviewed operation catalog. They use the
 control URL and a Cloud access token, separate from gateway inference keys.
 Server permissions remain authoritative. Receipted writes need an explicit
 `{idempotencyKey}`; no write is automatically retried. Accepted work is not a
-passing result. See the [Cloud SDK guide](../../../cloud/web/app/docs/cloud-sdk/page.mdx).
+passing result. See the [TypeScript SDK guide](../../docs/sdk-typescript.mdx).
 
 `Cave.jobs` is deprecated and unavailable: methods fail locally with
 `cave_async_jobs_unavailable`. Use specific eval/scenario/native-run resources.

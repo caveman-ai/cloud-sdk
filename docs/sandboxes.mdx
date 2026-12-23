@@ -21,27 +21,34 @@ cvm sandbox delete SANDBOX_ID --yes
 import { Sandboxes } from "@caveman-ai/sdk/sandboxes";
 
 const sandboxes = new Sandboxes({ controlURL: "https://api.caveman.so", apiKey: process.env.CAVE_TOKEN! });
-const sb = await sandboxes.create({ name: "scratch" });
-const res = await sb.exec(["uname", "-a"]);
-await sb.sleep();
-await sb.delete();
+const box = await sandboxes.create({ name: "scratch" });
+await sandboxes.waitFor(box.id, "running");
+const res = await sandboxes.run(box.id, ["uname", "-a"]);
+await sandboxes.delete(box.id);
 ```
 
 ## Python
 
 ```python
+import os
 from caveman_cloud import Sandboxes
 
 sandboxes = Sandboxes(control_url="https://api.caveman.so", api_key=os.environ["CAVE_TOKEN"])
-sb = sandboxes.create(name="scratch")
-res = sb.exec(["uname", "-a"])
-sb.delete()
+box = sandboxes.create({"name": "scratch"})
+sandboxes.wait(box["id"], "running")
+res = sandboxes.run(box["id"], ["uname", "-a"])
+sandboxes.delete(box["id"])
 ```
 
 ## Go
 
 ```go
-client, _ := caveman.NewSandboxes(caveman.SandboxesConfig{ControlURL: "https://api.caveman.so", APIKey: os.Getenv("CAVE_TOKEN")})
-sb, _ := client.Create(ctx, caveman.CreateSandboxInput{Name: "scratch"})
-defer client.Delete(ctx, sb.ID)
+sandboxes, err := cavemancloud.NewSandboxes(cavemancloud.SandboxesOptions{ControlURL: "https://api.caveman.so", APIKey: os.Getenv("CAVE_TOKEN")})
+name := "scratch"
+box, err := sandboxes.Create(ctx, cavemancloud.SandboxesCreateInput{Name: &name})
+defer sandboxes.Delete(ctx, box.Id)
+_, err = sandboxes.Wait(ctx, box.Id, cavemancloud.SandboxStateRunning)
+res, err := sandboxes.Run(ctx, box.Id, []string{"uname", "-a"}, nil)
 ```
+
+The [quickstart](https://github.com/caveman-ai/cloud-sdk/blob/main/docs/sandboxes-quickstart.md) has complete programs for each language.

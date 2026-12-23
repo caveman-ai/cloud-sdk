@@ -146,9 +146,9 @@ _, err = sandboxes.URL(ctx, box.Id, 3000, cavemancloud.URLOptions{Public: &publi
 
 `TTL` (a minute to a day, an hour when zero) is how long the token, and the cookie a link leaves,
 open the port. `Ports`, `SetPort` and `PortToken` are the plain calls under it.
-The quickstart: [`docs/sandboxes-quickstart.md`](../../../docs/sandboxes-quickstart.md).
+The quickstart: [`docs/sandboxes-quickstart.md`](../docs/sandboxes-quickstart.md).
 
-Run `go test ./sdk/go` from `public/`. Regenerate from the repository root with
-`node scripts/generate-cloud-sdk.mjs --language=go`; CI checks exact output parity.
+Run `go test ./...` from `go/`. The `*_generated.go` files are generated from the public
+contracts; do not edit them by hand.
 
-[Workflow and SDK guide](../../../cloud/web/app/docs/cloud-sdk/page.mdx).
+[Go SDK guide](../docs/sdk-go.mdx).

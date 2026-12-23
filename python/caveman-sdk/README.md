@@ -132,7 +132,7 @@ Typed resource inputs/results are generated from the reviewed operation catalog.
 Use a Cloud access token, separate from gateway inference keys. Server permissions
 remain authoritative. Receipted writes need `idempotency_key=`; no write is retried
 automatically. Accepted work is not a passing result. See the
-[Cloud SDK guide](../../../cloud/web/app/docs/cloud-sdk/page.mdx).
+[Python SDK guide](../../docs/sdk-python.mdx).
 
 `Cave.jobs` is deprecated and unavailable: methods fail locally with
 `cave_async_jobs_unavailable`. Use specific eval/scenario/native-run resources.

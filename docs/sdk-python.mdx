@@ -9,10 +9,11 @@ pip install https://github.com/caveman-ai/cloud-sdk/releases/download/v2.0.0/cav
 ## Gateway tracing & Cloud client
 
 ```python
+import os
 from caveman_cloud import Cave, Cloud
 
-cave = Cave(api_key=os.environ["CAVE_API_KEY"], gateway_url="https://gateway.caveman.so")
-cloud = Cloud(control_url="https://api.caveman.so", token=os.environ["CAVE_TOKEN"])
+cave = Cave(api_key=os.environ["CAVE_API_KEY"], base_url="https://gateway.caveman.so")
+cloud = Cloud(control_url="https://api.caveman.so", access_token=os.environ["CAVE_TOKEN"])
 projects = cloud.projects.list()
 ```
 

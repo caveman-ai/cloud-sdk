@@ -1,8 +1,5 @@
 # @caveman-ai/router-claude-code
 
-Not yet published to npm. Until it is, build from source (see
-[CONTRIBUTING.md](../../CONTRIBUTING.md)).
-
 ## Claude Code on your Claude subscription
 
 ```bash
