@@ -13,6 +13,7 @@ import {once} from 'node:events';
 import {createReadStream,existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {open,rename,rm,stat} from 'node:fs/promises';
 import {createServer} from 'node:net';
+import {homedir} from 'node:os';
 import {basename,dirname,join,posix,resolve} from 'node:path';
 import {CloudError,inertJSON} from '../dist/cloud-client.mjs';
 import {CloudError as SDKError,SandboxCommand,Sandboxes,SandboxError,SandboxExecError,SandboxStateError,SnapshotStateError,sandboxReasons} from '../dist/sandboxes.mjs';
@@ -447,7 +448,9 @@ export function collectWorkspaceFiles(root,optsOrMaxFiles=500,maxBytesArg=2*1024
    }
   }
  };
- if(existsSync(absRoot))walk(absRoot,'',[]);
+ // Files git ignores by the checkout's own list or the person's, not a .gitignore.
+ const personal=[join(process.env.XDG_CONFIG_HOME||join(homedir(),'.config'),'git','ignore'),join(absRoot,'.git','info','exclude')].flatMap(path=>{try{return parseGitignore(readFileSync(path,'utf8'),'');}catch{return [];}});
+ if(existsSync(absRoot))walk(absRoot,'',personal);
  return files;
 }
 

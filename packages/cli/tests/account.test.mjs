@@ -21,7 +21,7 @@ async function fixture(t,routes={}){
  const server=createServer((req,res)=>{let body='';req.on('data',d=>body+=d);req.on('end',()=>{
   seen.push({at:`${req.method} ${req.url}`,auth:req.headers.authorization,body:body?JSON.parse(body):undefined});
   const answer=routes[`${req.method} ${req.url}`]??{
-   'POST /api/v1/auth/device/code':[200,{device_code:'dc',user_code:'ABCD-EFGH',verification_uri:'http://console.invalid/activate',interval:0,expires_in:60}],
+   'POST /api/v1/auth/device/code':[200,{device_code:'dc',user_code:'ABCD-EFGH',verification_uri:'https://console.invalid/activate',interval:0,expires_in:60}],
    'POST /api/v1/auth/device/token':[200,{access_token:'access.sig',project_id:project,delivery_ack_token:'ack'}],
    'POST /api/v1/auth/device/ack':[200,{}],
    'POST /api/v1/auth/logout':[200,{}],
@@ -173,10 +173,61 @@ test('open prints the console beside the signed-in API, and refuses to leave it'
  assert.equal(consoleURL('https://api.caveman.so','//evil.example/x'),'https://app.caveman.so/evil.example/x');
  const f=await fixture(t);
  assert.equal((await f.run(['open','traces','--print'])).stdout,'https://app.caveman.so/traces\n');
+ assert.equal((await f.run(['login','--instance',f.url])).code,0);
+ assert.equal((await f.run(['open','traces','--print'])).stdout,'https://console.invalid/traces\n');
 });
 
 test('upgrade leaves a source checkout alone and refuses what is not a version',async t=>{
  const f=await fixture(t);
  const source=await f.run(['upgrade']);assert.equal(source.code,2);assert.equal(source.json().error.code,'cave_upgrade_unsupported');
  assert.equal((await f.run(['upgrade','--version','latest; rm'])).json().error.code,'cave_usage');
+});
+
+const session=(oid,uid)=>Buffer.from(JSON.stringify({oid,uid,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')+'.sig';
+
+test('sandbox commands use a key of this person and project, and never another\'s',async t=>{
+ const other='cave_live_minted_for_this',mint='POST /api/v1/code/service-accounts/personal-key',run='POST /api/v1/code/computers/run';
+ const f=await fixture(t,{[run]:[200,{exit_code:0}],[mint]:[201,{service_account:{id:'s2',project_id:elsewhere},key:{id:'k2',full_key:other}}]});
+ const used=async env=>{f.seen.length=0;const r=await f.run(['run-box','true'],{env});assert.equal(r.code,0,r.stdout+r.stderr);return f.seen.map(s=>[s.at,s.auth]);};
+ const token=session('o','u');
+ // The same person and project: the cached key.
+ f.signIn({access_token:token});f.personalKey({owner:'o/u'});
+ assert.deepEqual(await used(),[[run,`Bearer ${key}`]]);
+ // Another project: its own key, made once, beside the first.
+ f.signIn({access_token:token},{projectId:elsewhere});
+ assert.deepEqual(await used(),[[mint,`Bearer ${token}`],[run,`Bearer ${other}`]]);
+ assert.deepEqual(await used(),[[run,`Bearer ${other}`]]);
+ assert.equal(f.read('code-key').key,key);
+ // Another person in the first project.
+ f.signIn({access_token:session('o','v')});
+ assert.equal((await used())[0][0],mint);
+ // A key signed in with, a profile and the opt-out are used as they are.
+ f.signIn({access_token:'cave_live_signed_in_with'});assert.deepEqual(await used(),[[run,'Bearer cave_live_signed_in_with']]);
+ f.signIn({access_token:token});assert.deepEqual(await used({CAVE_NO_AUTO_KEY:'1'}),[[run,`Bearer ${token}`]]);
+ mkdirSync(join(f.home,'.caveman-cloud'),{recursive:true});writeFileSync(join(f.home,'.caveman-cloud','profiles.json'),JSON.stringify({schema_version:1,selected:'team',profiles:{team:{endpoint:f.url,token_env:'TEAM_TOKEN',project_id:project}}}));
+ assert.deepEqual(await used({TEAM_TOKEN:'team.session'}),[[run,'Bearer team.session']]);
+});
+
+test('logout ends every sandbox key on this computer',async t=>{
+ const f=await fixture(t,{'DELETE /api/v1/code/service-accounts/s1/keys/k1':[204],'DELETE /api/v1/code/service-accounts/s1/keys/k2':[204]});
+ f.signIn();f.personalKey();writeFileSync(f.at(`code-key-${elsewhere}`),JSON.stringify({origin:f.url,key:'cave_live_second',key_id:'k2',service_account_id:'s1'}));
+ assert.equal((await f.run(['logout'])).code,0);
+ assert.deepEqual(f.seen.map(s=>s.at).filter(at=>at.startsWith('DELETE')).sort(),['DELETE /api/v1/code/service-accounts/s1/keys/k1','DELETE /api/v1/code/service-accounts/s1/keys/k2']);
+ assert.ok(!existsSync(f.at('code-key'))&&!existsSync(f.at(`code-key-${elsewhere}`)));
+});
+
+test('a quota change keeps every limit it does not name',async t=>{
+ const at='/api/v1/code/end-users/u1/quota';let now=[200,{max_sandboxes:20,max_awake_sandboxes:4,monthly_budget_micros:50000000,tenant_id:'acme',allowed_packages:['standard']}];
+ const f=await fixture(t,{[`GET ${at}`]:()=>now,[`PUT ${at}`]:[200,{}]});f.signIn();
+ const change=async()=>{f.seen.length=0;const r=await f.run(['end-users','quota','u1','--max-awake','6']);return [r.code,f.seen.find(s=>s.at.startsWith('PUT'))?.body];};
+ assert.deepEqual(await change(),[0,{max_sandboxes:20,max_awake_sandboxes:6,monthly_budget_micros:50000000,tenant_id:'acme',allowed_packages:['standard']}]);
+ now=[404,{error:{code:'cave_not_found',message:'x'}}];assert.deepEqual(await change(),[0,{max_sandboxes:5,max_awake_sandboxes:6,monthly_budget_micros:0}]);
+ now=[500,{}];assert.deepEqual(await change(),[1,undefined]);
+ assert.equal((await f.run(['end-users','quota','u1','--max-awake','99999'])).code,2);
+});
+
+test('keys create still takes the operation\'s own input',async t=>{
+ const f=await fixture(t);f.signIn();
+ for(const args of [['--name','worker'],['--file','missing.json']])assert.doesNotMatch((await f.run(['keys','create',...args])).stdout,/Use cvm keys create NAME/,args.join(' '));
+ assert.equal((await f.run(['keys','create'])).code,2);
 });

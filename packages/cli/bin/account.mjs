@@ -87,7 +87,7 @@ export async function api(argv,{context}){
 
 // ---- cvm open -----------------------------------------------------------------
 export const OPEN_USAGE='cvm open [PAGE] [--print]';
-// The console of the signed-in address: api.HOST is served beside app.HOST.
+// The console: where the sign-in page was, else beside the API (api.HOST and app.HOST).
 export function consoleURL(baseURL,page=''){
  const url=new URL(validateBaseURL(baseURL));
  if(url.hostname.startsWith('api.'))url.hostname='app.'+url.hostname.slice(4);
@@ -100,7 +100,7 @@ export async function open(argv,{instance,openBrowser}){
  try{({values,positionals}=parseArgs({args:argv,strict:true,allowPositionals:true,options:{print:{type:'boolean'},help:{type:'boolean',short:'h'}}}));}catch{throw usage(`Use ${OPEN_USAGE}.`);}
  if(values.help){process.stdout.write(`${OPEN_USAGE}\n\nOpens the console in the browser, at PAGE when one is named (cvm open traces). --print only prints the address.\n`);return 0;}
  if(positionals.length>1)throw usage(`Use ${OPEN_USAGE}.`);
- const url=consoleURL(instance(),positionals[0]);
+ const url=consoleURL(await instance(),positionals[0]);
  process.stdout.write(url+'\n');
  if(!values.print&&!process.env.CAVE_NO_BROWSER)openBrowser(url);
  return 0;

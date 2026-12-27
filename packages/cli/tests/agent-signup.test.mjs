@@ -31,7 +31,7 @@ test("cvm CLI exposes signup, verify, run-box, and sandbox auto-bootstrap", () =
   assert.match(cvm, /signupCmd/);
   assert.match(cvm, /verifyCmd/);
   assert.match(cvm, /runBoxCmd/);
-  assert.match(cvm, /bootstrapPersonalKey/);
+  assert.match(cvm, /personalKeyContext/);
   assert.match(cvm, /code-key/);
 
   const p27 = read("bin/platform2027.mjs");

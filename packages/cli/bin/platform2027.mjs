@@ -1,7 +1,7 @@
 // `cvm apps`, `cvm listeners`, `cvm workflows`, `cvm pools`, `cvm key quick`,
 // and `cvm skills add <primitive|all>` — unbundled 30-second CLI access to
 // every Phase 0/1/2 Caveman platform primitive.
-import {mkdirSync, readFileSync, writeFileSync, chmodSync, renameSync, rmSync, lstatSync, realpathSync, existsSync} from 'node:fs';
+import {mkdirSync, readdirSync, readFileSync, writeFileSync, chmodSync, renameSync, rmSync, lstatSync, realpathSync, existsSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {homedir} from 'node:os';
 import {dirname, join, resolve, sep} from 'node:path';
@@ -211,7 +211,7 @@ function fail(error, format) {
   return exit;
 }
 
-export function writeCachedPersonalKey(baseURL, key, {keyId, serviceAccountId, projectId, keyPath = personalKeyPath} = {}) {
+export function writeCachedPersonalKey(baseURL, key, {keyId, serviceAccountId, projectId, owner, keyPath = personalKeyPath} = {}) {
   const boundOrigin = validateBaseURL(baseURL);
   const record = {
     origin: boundOrigin,
@@ -219,6 +219,7 @@ export function writeCachedPersonalKey(baseURL, key, {keyId, serviceAccountId, p
     ...(keyId ? {key_id: keyId} : {}),
     ...(serviceAccountId ? {service_account_id: serviceAccountId} : {}),
     ...(projectId ? {project_id: projectId} : {}),
+    ...(owner ? {owner} : {}),
   };
   writePrivateAtomic(keyPath, JSON.stringify(record) + '\n');
 }
@@ -238,6 +239,7 @@ export function readCachedPersonalKeyRecord(path = personalKeyPath) {
       key_id: typeof parsed.key_id === 'string' && parsed.key_id ? parsed.key_id : undefined,
       service_account_id: typeof parsed.service_account_id === 'string' && parsed.service_account_id ? parsed.service_account_id : undefined,
       project_id: typeof parsed.project_id === 'string' && parsed.project_id ? parsed.project_id : undefined,
+      ...(typeof parsed.owner === 'string' && parsed.owner ? {owner: parsed.owner} : {}),
     };
   } catch {
     return null;
@@ -260,6 +262,61 @@ export function deleteCachedPersonalKey(path = personalKeyPath) {
 
 export const clearCachedPersonalKey = deleteCachedPersonalKey;
 
+// Who a sign-in's access token is for: its organization and person. A key
+// (cave_...) and an older token say neither.
+function ownerOf(token) {
+  try {
+    const {oid, uid} = JSON.parse(Buffer.from(String(token).split('.')[0], 'base64url').toString('utf8'));
+    return typeof oid === 'string' && typeof uid === 'string' ? `${oid}/${uid}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Every sandbox key on this computer: code-key, and code-key-PROJECT for the
+// projects used beside its own.
+export function personalKeyPaths() {
+  try {
+    return readdirSync(cavemanHome).filter(name => /^code-key(-[a-f0-9-]+|-account)?$/.test(name)).map(name => join(cavemanHome, name));
+  } catch {
+    return [];
+  }
+}
+
+// The credential sandbox commands use. Named explicitly (CAVE_TOKEN, a profile,
+// an API key signed in with), it is used as it is. A browser sign-in uses a
+// personal code:run key of the same person and project, made once for 30 days;
+// one made for another account or project is never used in its place.
+export async function personalKeyContext(context) {
+  const ctx = await context();
+  if (!ctx.token || ctx.token.startsWith('cave_') || process.env.CAVE_TOKEN || process.env.CAVE_NO_AUTO_KEY || (ctx.profile ?? 'default') !== 'default') return ctx;
+  const origin = canonicalOrigin(ctx.baseURL), owner = ownerOf(ctx.token);
+  const fits = record => record?.origin === origin
+    && (!ctx.projectId || !record.project_id || record.project_id === ctx.projectId)
+    && (!record.owner || !owner || record.owner === owner);
+  const beside = `${personalKeyPath}-${ctx.projectId ?? 'account'}`;
+  for (const path of [personalKeyPath, beside]) {
+    const record = readCachedPersonalKeyRecord(path);
+    if (fits(record)) return {...ctx, token: record.key};
+  }
+  try {
+    // A key already in code-key stays: after an agent's sign-up it is the only
+    // credential of that organization.
+    const keyPath = readCachedPersonalKeyRecord() ? beside : personalKeyPath;
+    const minted = await bootstrapPersonalKey(async () => ctx, {save: true, expiresInDays: 30, projectId: ctx.projectId, keyPath});
+    if (minted.full_key) return {...ctx, token: minted.full_key};
+  } catch (err) {
+    if (err?.httpStatus === 403 || ['cave_forbidden', 'cave_project_forbidden', 'cave_code_personal_key_browser_required'].includes(err?.code)) {
+      const detail = err.message ? ` (${err.message})` : '';
+      throw Object.assign(new CloudError(err.code || 'cave_forbidden', `Could not auto-bootstrap a personal code:run key${detail}. Ask an org admin with org:update to mint a code:run key or set CAVE_TOKEN=cave_live_....`, 3), {local: true});
+    }
+    if (err?.code === 'cave_project_required') {
+      throw Object.assign(new CloudError('cave_project_required', 'Could not auto-bootstrap a personal code:run key: your account spans multiple projects. Run `cvm key quick --project UUID` or set CAVE_TOKEN=cave_live_....', 2), {local: true});
+    }
+  }
+  return ctx;
+}
+
 export async function bootstrapPersonalKey(ctx, {save = true, expiresInDays = 30, projectId, keyPath = personalKeyPath} = {}) {
   const resolved = await ctx();
   validateBaseURL(resolved.baseURL);
@@ -274,7 +331,7 @@ export async function bootstrapPersonalKey(ctx, {save = true, expiresInDays = 30
   const serviceAccountId = res?.service_account?.id || '';
   const resolvedProjectId = res?.service_account?.project_id || requestedProjectId || '';
   if (save && fullKey) {
-    writeCachedPersonalKey(resolved.baseURL, fullKey, {keyId, serviceAccountId, projectId: resolvedProjectId, keyPath});
+    writeCachedPersonalKey(resolved.baseURL, fullKey, {keyId, serviceAccountId, projectId: resolvedProjectId, owner: ownerOf(resolved.token), keyPath});
   }
   return {service_account: res.service_account, key_id: keyId || undefined, key_prefix: res?.key?.key_prefix, saved_to: save && fullKey ? keyPath : null, full_key: fullKey};
 }
@@ -486,28 +543,6 @@ export async function runBoxCmd(argv, {context}) {
       return values.help ? 0 : 2;
     }
     const timeoutSeconds = values.timeout !== undefined ? parseIntFlag(values.timeout, '--timeout', {min: 1, max: 300}) : undefined;
-    const runCtx = async () => {
-      const ctx = await context();
-      if (!process.env.CAVE_TOKEN) {
-        const cached = readCachedPersonalKey(ctx.baseURL);
-        if (cached) return {...ctx, token: cached};
-        if (ctx.token && !ctx.token.startsWith('cave_')) {
-          try {
-            const minted = await bootstrapPersonalKey(async () => ctx, {save: true, expiresInDays: 30, projectId: ctx.projectId});
-            if (minted.full_key) return {...ctx, token: minted.full_key};
-          } catch (err) {
-            if (err?.httpStatus === 403 || err?.code === 'cave_forbidden' || err?.code === 'cave_project_forbidden' || err?.code === 'cave_code_personal_key_browser_required') {
-              const detail = err.message ? ` (${err.message})` : '';
-              throw new CloudError(err.code || 'cave_forbidden', `Could not auto-bootstrap a personal code:run key${detail}. Ask an org admin with org:update to mint a code:run key or set CAVE_TOKEN=cave_live_....`, 3);
-            }
-            if (err?.code === 'cave_project_required') {
-              throw new CloudError('cave_project_required', 'Could not auto-bootstrap a personal code:run key: your account spans multiple projects. Run `cvm key quick --project UUID` or set CAVE_TOKEN=cave_live_....', 2);
-            }
-          }
-        }
-      }
-      return ctx;
-    };
     const body = {
       cmd: cmdText,
       ...(values.sandbox ? {sandbox_id: values.sandbox} : {}),
@@ -520,7 +555,7 @@ export async function runBoxCmd(argv, {context}) {
     };
     // The answer comes when the command ends: its own limit (60 seconds unless
     // --timeout says otherwise), and two minutes for a sandbox to start.
-    const res = await apiReq(runCtx, 'POST', '/api/v1/code/computers/run', body, ((timeoutSeconds ?? 60) + 120) * 1000);
+    const res = await apiReq(() => personalKeyContext(context), 'POST', '/api/v1/code/computers/run', body, ((timeoutSeconds ?? 60) + 120) * 1000);
     out(res, format);
     return typeof res.exit_code === 'number' && res.exit_code !== 0 ? res.exit_code : 0;
   } catch (err) {

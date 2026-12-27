@@ -422,7 +422,7 @@ test('login: a device code, a pending poll, the grant, then the receipt; stored 
   assert.equal(api.seen[3].auth,`Bearer ${access_token}`);
   assert.deepEqual(JSON.parse(await readFile(join(dir,'.caveman','credentials'),'utf8')),{access_token,refresh_token:'r1',gateway_api_key:'gk',gateway_key_id:'kid',project_id:project});
   if(process.platform!=='win32')assert.equal((await stat(join(dir,'.caveman','credentials'))).mode&0o777,0o600);
-  assert.deepEqual(JSON.parse(await readFile(join(dir,'.caveman-cloud','config.json'),'utf8')),{telemetry:{enabled:false},baseURL:api.url,tokenStore:'file',organizationId:'org-1',projectId:project});
+  assert.deepEqual(JSON.parse(await readFile(join(dir,'.caveman-cloud','config.json'),'utf8')),{telemetry:{enabled:false},baseURL:api.url,consoleURL:'http://127.0.0.1',tokenStore:'file',organizationId:'org-1',projectId:project});
   // The next command signs in with it.
   assert.equal((await run(['projects','list','--format','json'],{dir})).code,0);
   assert.equal(api.seen.at(-1).path,'/api/v1/cloud/operations/projects.list');

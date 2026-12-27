@@ -73,6 +73,18 @@ test('a wrong, missing or unreadable download changes nothing',{skip:!unix},asyn
  f.publish('latest/download',archive('6.6.6',{'bin/cvm':'#!/bin/sh\nexit 9\n'}));await kept(/does not run here/);
 });
 
+test('an upgrade stopped between the old cvm and the new one leaves the old one',{skip:!unix},async t=>{
+ const f=await setup(t);f.publish('latest/download',archive('2.1.0'));
+ assert.equal((await f.run()).code,0);
+ // A mv that stops the installer as it puts the new cvm in place.
+ const tools=mkdtempSync(join(tmpdir(),'cvm-tools-'));
+ writeFileSync(join(tools,'mv'),'#!/bin/sh\ncase "$1" in */new) kill -TERM $PPID; exit 1 ;; esac\nexec /bin/mv "$@"\n');chmodSync(join(tools,'mv'),0o755);
+ f.publish('latest/download',archive('2.2.0'));
+ const stopped=await f.run({PATH:`${tools}:/usr/bin:/bin:/usr/sbin:/sbin`});
+ assert.notEqual(stopped.code,0);
+ assert.equal(execFileSync(f.link,{encoding:'utf8'}),'2.1.0\n');assert.deepEqual(readdirSync(join(f.home,'.caveman')),['cvm']);
+});
+
 test('it neither replaces nor removes what it did not make',{skip:!unix},async t=>{
  const f=await setup(t);f.publish('latest/download',archive('2.1.0'));
  mkdirSync(f.dir,{recursive:true});writeFileSync(join(f.dir,'mine'),'keep');

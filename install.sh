@@ -90,7 +90,7 @@ main() {
   mkdir -p "$(dirname "$dir")" "$bin"
   # Beside its destination, so putting it in place is one rename.
   work=$(mktemp -d "$(dirname "$dir")/.cvm-install.XXXXXX")
-  trap 'rm -rf "$work"' EXIT
+  trap finish EXIT
   trap 'exit 130' INT TERM HUP
 
   say "Downloading cvm${version:+ $version} for $os-$arch"
@@ -106,10 +106,7 @@ main() {
   installed=$("$work/new/bin/cvm" --version) || fail "this build of cvm does not run here. Nothing was installed."
 
   if [ -e "$dir" ]; then mv "$dir" "$work/old"; fi
-  if ! mv "$work/new" "$dir"; then
-    if [ -e "$work/old" ]; then mv "$work/old" "$dir"; fi
-    fail "could not write $dir."
-  fi
+  mv "$work/new" "$dir" || fail "could not write $dir."
   if linked; then :
   elif [ -e "$bin/cvm" ] && [ ! -L "$bin/cvm" ]; then fail "cvm $installed is in $dir, but $bin/cvm is another file. Move it away and run this again."
   else ln -sf "$dir/bin/cvm" "$bin/cvm"; fi
@@ -131,6 +128,12 @@ main() {
   say "  cvm signup    create an account: GitHub, Google or email"
   say "  cvm login     sign in to one you have"
   say "  cvm           what it can do"
+}
+
+# However it ends: a cvm set aside and not yet replaced goes back.
+finish() {
+  if [ -d "$work/old" ] && [ ! -e "$dir" ]; then mv "$work/old" "$dir"; fi
+  rm -rf "$work"
 }
 
 add_to_path() {

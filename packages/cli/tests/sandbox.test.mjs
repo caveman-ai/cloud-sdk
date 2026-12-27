@@ -590,6 +590,9 @@ test('sandbox up workspace sync skips custom --env paths, .gitignore entries (in
  await mkdir(join(dir,'src'),{recursive:true});
  await writeFile(join(dir,'.gitignore'),'*.log\nignored-dir/\n!keep.log\ncreds-[0-9].json\ntoken_[!0-9].txt\n[a-c]-secret.txt\n');
  await writeFile(join(dir,'app.log'),'secret-log');
+ await mkdir(join(dir,'.git','info'),{recursive:true});
+ await writeFile(join(dir,'.git','info','exclude'),'local-notes.txt\n');
+ await writeFile(join(dir,'local-notes.txt'),'mine');
  await writeFile(join(dir,'keep.log'),'ok');
  await writeFile(join(dir,'ignored-dir','hidden.txt'),'nope');
  await writeFile(join(dir,'creds-7.json'),'{"secret":true}');

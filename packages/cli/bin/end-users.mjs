@@ -85,8 +85,8 @@ export async function endUsers(argv, {context}) {
       format = resolveFormat(values);
       const q = new URLSearchParams();
       if (values.tenant) q.set('tenant_id', values.tenant);
-      if (values.limit !== undefined) q.set('limit', String(parseIntFlag(values.limit, '--limit', 1, 500)));
-      if (values.offset !== undefined) q.set('offset', String(parseIntFlag(values.offset, '--offset', 0, 100000)));
+      if (values.limit !== undefined) q.set('limit', String(parseIntFlag(values.limit, '--limit', {min: 1, max: 500})));
+      if (values.offset !== undefined) q.set('offset', String(parseIntFlag(values.offset, '--offset', {min: 0, max: 100000})));
       const qs = q.size ? `?${q}` : '';
       out(await apiReq(context, 'GET', `/api/v1/code/end-users${qs}`), format);
       return 0;
@@ -113,15 +113,26 @@ export async function endUsers(argv, {context}) {
         out(await apiReq(context, 'GET', `/api/v1/code/end-users/${enc}/quota`), format);
         return 0;
       }
-      const body = {
-        max_sandboxes: values['max-sandboxes'] !== undefined ? parseIntFlag(values['max-sandboxes'], '--max-sandboxes', 0, 10000) : 5,
-        max_awake_sandboxes: values['max-awake'] !== undefined ? parseIntFlag(values['max-awake'], '--max-awake', 0, 10000) : 2,
-        monthly_budget_micros: values['budget-usd'] !== undefined ? parseMicrosUSD(values['budget-usd']) : 0,
+      const asked = {
+        ...(values['max-sandboxes'] !== undefined ? {max_sandboxes: parseIntFlag(values['max-sandboxes'], '--max-sandboxes', {min: 0, max: 10000})} : {}),
+        ...(values['max-awake'] !== undefined ? {max_awake_sandboxes: parseIntFlag(values['max-awake'], '--max-awake', {min: 0, max: 10000})} : {}),
+        ...(values['budget-usd'] !== undefined ? {monthly_budget_micros: parseMicrosUSD(values['budget-usd'])} : {}),
+        ...(values.tenant ? {tenant_id: values.tenant} : {}),
+        ...(values.packages ? {allowed_packages: values.packages.split(',').map(s => s.trim()).filter(Boolean)} : {}),
       };
-      if (values.tenant) body.tenant_id = values.tenant;
-      if (values.packages) {
-        body.allowed_packages = values.packages.split(',').map(s => s.trim()).filter(Boolean);
+      // The API replaces the whole quota: what was not named is read and sent
+      // back as it is. An end user with no quota yet starts from the defaults.
+      let kept = {};
+      if (Object.keys(asked).length < 5) {
+        try {
+          const now = await apiReq(context, 'GET', `/api/v1/code/end-users/${enc}/quota`);
+          const quota = now?.quota ?? now;
+          kept = Object.fromEntries(['max_sandboxes', 'max_awake_sandboxes', 'monthly_budget_micros', 'tenant_id', 'allowed_packages'].filter(key => quota?.[key] !== undefined && quota[key] !== null).map(key => [key, quota[key]]));
+        } catch (error) {
+          if (error?.httpStatus !== 404) throw error;
+        }
       }
+      const body = {max_sandboxes: 5, max_awake_sandboxes: 2, monthly_budget_micros: 0, ...kept, ...asked};
       out(await apiReq(context, 'PUT', `/api/v1/code/end-users/${enc}/quota`, body), format);
       return 0;
     }
@@ -164,7 +175,7 @@ export async function endUsers(argv, {context}) {
         if (!id) throw usage(`Use ${verbUsage('token')}`);
         const body = {};
         if (values.scopes) body.scopes = values.scopes.split(',').map(s => s.trim()).filter(Boolean);
-        if (values.ttl !== undefined) body.ttl_seconds = parseIntFlag(values.ttl, '--ttl', 60, 86400);
+        if (values.ttl !== undefined) body.ttl_seconds = parseIntFlag(values.ttl, '--ttl', {min: 60, max: 86400});
         if (values.tenant) body.tenant_id = values.tenant;
         out(await apiReq(context, 'POST', `/api/v1/code/end-users/${encodeURIComponent(id)}/tokens`, body), format);
         return 0;

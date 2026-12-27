@@ -150,7 +150,7 @@ async function tokenLogin(args){
   if(error?.httpStatus===401)throw new CloudError('cave_auth_required',`${baseURL} does not accept this key.`,3);
   if(error?.httpStatus!==403)throw error;
  }
- const {token,logoutPendingLocalCleanup,gatewayUrl,organizationId,projectId:previous,...rest}=readConfig();
+ const {token,logoutPendingLocalCleanup,gatewayUrl,organizationId,projectId:previous,consoleURL,...rest}=readConfig();
  writePrivate(configPath(),JSON.stringify({...rest,baseURL,tokenStore:store({access_token:key}),...(projectId?{projectId}:{})},null,2)+'\n');
  return {baseURL,projectId:projectId??null,format:values.format??(process.stdout.isTTY?'table':'json')};
 }
@@ -186,8 +186,10 @@ async function login(args=[],{onCode,intent}={}){
   const tokenStore=store(credentials),{oid}=claims(credentials.access_token);
   // No gatewayUrl: with one, `caveman enable claude` switches to managed mode
   // and writes a gateway base URL with no key into Claude Code's settings.
-  const {token,logoutPendingLocalCleanup,gatewayUrl,organizationId,projectId,...rest}=readConfig();
-  writePrivate(configPath(),JSON.stringify({...rest,baseURL,tokenStore,...(typeof oid==='string'?{organizationId:oid}:{}),...(credentials.project_id?{projectId:credentials.project_id}:{})},null,2)+'\n');
+  // The console is where the sign-in page was: cvm open goes there.
+  const {token,logoutPendingLocalCleanup,gatewayUrl,organizationId,projectId,consoleURL,...rest}=readConfig();
+  let console;try{console=new URL(code.verification_uri).origin;}catch{}
+  writePrivate(configPath(),JSON.stringify({...rest,baseURL,...(console?{consoleURL:console}:{}),tokenStore,...(typeof oid==='string'?{organizationId:oid}:{}),...(credentials.project_id?{projectId:credentials.project_id}:{})},null,2)+'\n');
   // The receipt: the server replays a durable grant until told it was stored,
   // and may revoke one that never is.
   if(Object.keys(credentials).length>1){
@@ -236,14 +238,14 @@ async function logout(args=[]){
  if(args.length)throw new (await client()).CloudError('cave_usage','Use cvm logout.',2);
  const meta=readConfig(),baseURL=origin(meta.baseURL);
  let credentials=decode(storedSecret(meta));
- const {readCachedPersonalKeyRecord,deleteCachedPersonalKey}=await import('./platform2027.mjs');
- const personalRecord=readCachedPersonalKeyRecord();
+ const {readCachedPersonalKeyRecord,deleteCachedPersonalKey,personalKeyPaths}=await import('./platform2027.mjs');
+ const keyPaths=personalKeyPaths(),personalKeys=keyPaths.map(path=>readCachedPersonalKeyRecord(path)).filter(record=>record?.key_id);
  // An API key (login --with-token) is not this computer's to end: others may
  // use it. A key from `cvm signup` is, and with no browser sign-in it is the
  // only credential that can ask.
  const apiKey=credentials.access_token?.startsWith('cave_');
  if(apiKey)process.stderr.write('The API key is removed from this computer and still works elsewhere. Revoke it in the console to end it.\n');
- if(!credentials.access_token&&personalRecord?.key_id&&!await revokePersonalKey(personalRecord,personalRecord.key))keyStillLive(personalRecord);
+ if(!credentials.access_token)for(const record of personalKeys)if(!await revokePersonalKey(record,record.key))keyStillLive(record);
  if(credentials.access_token&&!apiKey&&baseURL&&!meta.logoutPendingLocalCleanup){
   const {CloudError}=await client();
   if(credentials.refresh_token&&expiresSoon(credentials.access_token))credentials=await refresh(meta,credentials,baseURL);
@@ -254,9 +256,7 @@ async function logout(args=[]){
   // service-account DELETE also ends computer tickets bound to the key. The
   // local copy goes either way below; a key the server did not confirm gone is
   // named so it can be revoked in the console.
-  if(personalRecord&&personalRecord.origin===canonicalOrigin(baseURL)&&personalRecord.key_id){
-   if(!await revokePersonalKey(personalRecord,credentials.access_token,project))keyStillLive(personalRecord);
-  }
+  for(const record of personalKeys)if(record.origin===canonicalOrigin(baseURL)&&!await revokePersonalKey(record,credentials.access_token,project))keyStillLive(record);
   // The gateway key is gone only when the server says so (404 cave_key_not_found):
   // after any other answer this is the last copy of a live key, so it stays.
   if(project&&credentials.gateway_key_id){
@@ -273,8 +273,8 @@ async function logout(args=[]){
   try{execFileSync('security',['delete-generic-password',...keychain],{stdio:'ignore'});}catch(error){if(error.status!==44)throw new Error('Could not remove the credential from the macOS Keychain.');} // 44: no such item
  }
  if(meta.tokenStore!=='keychain')rmSync(credentialsPath,{force:true});
- deleteCachedPersonalKey();
- const {token,tokenStore,projectId,organizationId,gatewayUrl,logoutPendingLocalCleanup,...rest}=meta;
+ for(const path of keyPaths)deleteCachedPersonalKey(path);
+ const {token,tokenStore,projectId,organizationId,gatewayUrl,consoleURL,logoutPendingLocalCleanup,...rest}=meta;
  writePrivate(configPath(),JSON.stringify({...rest,baseURL:''},null,2)+'\n');
  process.stdout.write(process.stdout.isTTY?'Signed out.\n':JSON.stringify({logged_out:true})+'\n');
  return 0;
@@ -447,6 +447,11 @@ if(existsSync(new URL('../install.sh',import.meta.url)))process.env.CVM_STANDALO
 // the repository's project, cvm context set's, then the sign-in's. The client
 // resolves the same way for its own operations.
 const selected=async()=>(await client()).resolveCloudContext(context);
+// Where cvm open goes: the selected profile's own address, else this sign-in's.
+async function consoleOf(){
+ const meta=readConfig(),{profile,baseURL}=await selected();
+ return profile==='default'&&!process.env.CAVE_API_URL&&meta.consoleURL||baseURL;
+}
 // What only the operation form of `evals validate` and `evals run` takes.
 // A bare id is the experiment to run, unless it is the value of --project.
 const operationInput=(arg,i,args)=>/^--(file|stdin|workbench-id|scope|concurrency|outputs|wait|wait-timeout|idempotency-key|out)(=|$)/.test(arg)||args[i-1]!=='--project'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(arg);
@@ -469,7 +474,7 @@ if(argv[0]==='--version'||argv[0]==='-v'){
    process.stdout.write(process.stdout.isTTY&&!args.includes('json')?`${usage}\n\n${summary}\n`:JSON.stringify({usage,summary})+'\n');
   }else if(['api','open','upgrade'].includes(name)){
    const account=await import('./account.mjs');
-   process.exitCode=await account[name](args,{context:selected,openBrowser,instance:()=>process.env.CAVE_API_URL||readConfig().baseURL||'https://api.caveman.so'});
+   process.exitCode=await account[name](args,{context:selected,openBrowser,instance:consoleOf});
   }else process.exitCode=await {login:loginCommand,logout,setup,signup:signupCommand}[name](args);
  }catch(error){
   const exit=error.exitCode??1,code=error.exitCode?error.code:'cave_failed';
@@ -526,37 +531,13 @@ if(argv[0]==='--version'||argv[0]==='-v'){
 }else if(argv[0]==='sandbox'){
  // Sandboxes: computers made and used from outside them, on the SDK's Sandboxes client.
  const {sandbox}=await import('./sandbox.mjs');
- const {readCachedPersonalKey,bootstrapPersonalKey}=await import('./platform2027.mjs');
- const isPublicStatus=argv[1]==='status';
- const sandboxContext=async()=>{
-  const ctx=await selected();
-  if(!isPublicStatus&&!process.env.CAVE_TOKEN&&!process.env.CAVE_NO_AUTO_KEY){
-   const cached=readCachedPersonalKey(ctx.baseURL);
-   if(cached)return {...ctx,token:cached};
-   // Auto-bootstrap a bounded 30-day personal code:run key once when signed in via `cvm login`.
-   if(ctx.token&&!ctx.token.startsWith('cave_')){
-    try{
-     const minted=await bootstrapPersonalKey(async()=>ctx,{save:true,expiresInDays:30,projectId:ctx.projectId});
-     if(minted.full_key)return {...ctx,token:minted.full_key};
-    }catch(err){
-     // Surface real permission/project errors clearly instead of swallowing and looping back to `cvm key quick`.
-     if(err?.httpStatus===403||err?.code==='cave_forbidden'||err?.code==='cave_project_forbidden'||err?.code==='cave_code_personal_key_browser_required'){
-      const {CloudError}=await client();
-      const detail=err.message?` (${err.message})`:'';
-      throw Object.assign(new CloudError(err.code||'cave_forbidden',`Could not auto-bootstrap a personal code:run key${detail}. Ask an org admin with org:update to mint a code:run key or set CAVE_TOKEN=cave_live_....`,3),{local:true});
-     }
-     if(err?.code==='cave_project_required'){
-      const {CloudError}=await client();
-      throw Object.assign(new CloudError('cave_project_required','Could not auto-bootstrap a personal code:run key: your account spans multiple projects. Run `cvm key quick --project UUID` or set CAVE_TOKEN=cave_live_....',2),{local:true});
-     }
-    }
-   }
-  }
-  return ctx;
- };
+ const {personalKeyContext}=await import('./platform2027.mjs');
+ // status is public; the rest acts with a sandbox key (~/.caveman/code-key).
+ const sandboxContext=()=>argv[1]==='status'?selected():personalKeyContext(selected);
  process.exitCode=await sandbox(argv.slice(1),{context:sandboxContext});
-}else if(argv[0]==='credits'||argv[0]==='models'||argv[0]==='keys'&&(argv[1]==='create'||argv[1]==='pays')){
- // Credits, a gateway key that pays from them, and the models they reach.
+}else if(argv[0]==='credits'||argv[0]==='models'||argv[0]==='keys'&&(argv[1]==='pays'||argv[1]==='create'&&!argv.slice(2).some(arg=>/^--(file|stdin|scopes|name|idempotency-key)(=|$)/.test(arg)))){
+ // Credits, a gateway key that pays from them, and the models they reach. keys
+ // create with the operation's own input (--file, --stdin, --name) stays the client's.
  const verbs=await import('./credits.mjs');
  process.exitCode=argv[0]!=='keys'?await verbs[argv[0]](argv.slice(1),{context:selected}):argv[1]==='pays'?await verbs.keysPays(argv.slice(2),{context:selected}):await verbs.keysCreate(argv.slice(2),{context:selected});
 }else if(argv[0]==='room'){
