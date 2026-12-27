@@ -1,13 +1,44 @@
 `cvm` (`@caveman-ai/cloud`) exposes every Caveman Cloud operation from the terminal and serves the `caveman-cloud` stdio MCP server.
 
-## Install and sign in
+## Install
+
+On macOS and Linux:
 
 ```bash
-npm install -g @caveman-ai/cloud
-cvm setup --project YOUR_PROJECT_ID
+curl -fsSL https://caveman.so/cloud/install.sh | sh
 ```
 
-If MCP reports `cave_operation_version_conflict`, install the CLI version recommended by your console and rerun `cvm setup`. For a console that specifies the release candidate, run `npm install -g @caveman-ai/cloud@rc`.
+It needs no Node.js, npm or root. It checks the download against the release's SHA-256 list, unpacks it into `~/.caveman/cvm` and links `~/.local/bin/cvm`. On Windows, Alpine, or where you prefer npm (Node 22.13 or later): `npm install -g @caveman-ai/cloud`.
+
+| To | Run |
+|---|---|
+| Install the newest version | `cvm upgrade` |
+| Install one version | `cvm upgrade --version 2.1.0`, or `CVM_VERSION=2.1.0` before the `sh` |
+| Remove it, keeping your sign-in | `curl -fsSL https://caveman.so/cloud/install.sh \| sh -s -- --uninstall` |
+
+## Sign up and sign in
+
+```bash
+cvm signup     # create an account
+cvm login      # sign in to one you have
+cvm whoami     # who you are, your role and plan
+cvm setup      # connect your coding agents
+```
+
+Both open the browser, where you pick a method, check that the code matches your terminal and approve. A flag goes straight to one method:
+
+| Method | Command |
+|---|---|
+| GitHub | `cvm login --github` |
+| Google | `cvm login --google` |
+| Email and password | `cvm login --email you@company.com` |
+| Single sign-on | `cvm login --sso` |
+| Passkey | `cvm login`, then **Use a passkey** |
+| API key, with no browser | `cvm login --with-token < key-file` |
+
+Over SSH, `cvm login --no-browser` prints a link to open on another device. In CI, set `CAVE_TOKEN` instead of signing in. An agent creates its own account without a browser: `cvm signup --accept-terms --email you@company.com`, then `cvm verify CODE` with the code emailed to you.
+
+If MCP reports `cave_operation_version_conflict`, run `cvm upgrade` and rerun `cvm setup`.
 
 
 ## Common commands
@@ -20,6 +51,17 @@ cvm traces tail
 cvm sql "SELECT model, count() FROM requests GROUP BY model"
 cvm tools list
 cvm mcp
+```
+
+## Everything else
+
+`cvm api` calls any route of the API as you, for what has no command of its own. What you may do is your role's.
+
+```bash
+cvm api /org/members
+cvm api /org/members/invite -f email=ada@example.com -f role=engineer
+cvm api /projects/{project}/keys
+cvm open traces     # the console, at a page
 ```
 
 ## Output and exit codes

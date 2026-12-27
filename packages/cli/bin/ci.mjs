@@ -10,6 +10,7 @@ import {join} from 'node:path';
 import {parseArgs} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 import {CloudClient,CloudError,inertJSON,runCloudCLI,versionConflictMessage} from '../dist/cloud-client.mjs';
+import {resolveWinExec} from './agents.mjs';
 
 const MAX_REPORTS=20,MAX_REPORT_BYTES=10*1024*1024; // the finish route's own limits
 const say=line=>process.stderr.write(line+'\n');
@@ -124,6 +125,7 @@ const text={type:'string'};
 export async function evalsCI(argv,{context}){
  const split=argv.indexOf('--');
  // Eval files instead of a test command: each is run and gated by cvm evals run's own path.
+ // After "--" comes a test command, never eval files: a file there would be run.
  if(split<0&&argv.some(arg=>!arg.startsWith('-')&&arg.endsWith('.json')))return (await import('./evals.mjs')).evalsRun(argv,{context},{ci:true});
  try{
   const {values}=parseArgs({args:split<0?argv:argv.slice(0,split),strict:true,allowPositionals:false,options:{suite:text,junit:{type:'string',multiple:true},'junit-out':text,advisory:{type:'boolean'},'max-usd':text,
@@ -155,10 +157,15 @@ export async function evalsCI(argv,{context}){
    say(`caveman: run ${started.run.id} started, ${started.mode} mode, baseline ${started.baseline?.match}, key capped at $${started.key.max_usd}.`);
   }else if(started)say(`caveman: run ${started.run.id} has no key; its model calls are not measured.`);
 
-  // Windows runs a .cmd shim through cmd.exe with every argument quoted.
-  const child=process.platform==='win32'
-   ?spawnSync(process.env.ComSpec??'cmd.exe',['/d','/s','/c',`"${command.map(arg=>`"${String(arg).replaceAll('"','""')}"`).join(' ')}"`],{stdio:'inherit',env,windowsVerbatimArguments:true})
-   :spawnSync(command[0],command.slice(1),{stdio:'inherit',env});
+  // Never invoke cmd.exe: resolve Windows .exe binaries and npm .cmd shims to
+  // process.execPath + entrypoint and spawn directly with shell: false.
+  let child;
+  try{
+   const [cmd,cmdArgs]=resolveWinExec(command[0],command.slice(1));
+   child=spawnSync(cmd,cmdArgs,{stdio:'inherit',env,shell:false});
+  }catch(error){
+   child={error,status:null,signal:null};
+  }
   if(child.error)say(`caveman: could not run ${command[0]}: ${child.error.message}`);
   const commandExit=child.status??(child.error?127:1);
   if(!started)return commandExit;

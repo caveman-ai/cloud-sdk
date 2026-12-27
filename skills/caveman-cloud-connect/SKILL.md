@@ -27,7 +27,7 @@ Never pick the first project or switch identity silently.
 The project id comes from the console's **Connect your coding agent** dialog.
 
 ```sh
-npx -y @caveman-ai/cloud@rc setup --project PROJECT_ID
+npx -y @caveman-ai/cloud@latest setup --project PROJECT_ID
 ```
 
 A private install sets its API first: `CAVE_API_URL=https://api.example.com`

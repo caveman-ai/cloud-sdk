@@ -67,13 +67,14 @@ export function validateOperation(id,input){
  if(!validate(input))throw new CloudError('cave_operation_input_invalid',`Invalid input for ${op.id}.`,2,validate.errors);
  return input;
 }
-// The one command that ends an API version conflict. cvm ships from the same
-// tag as its Cloud release and @rc is the line the spec hands out
-// (npm's latest lags behind it): a server that reports a release version gets
-// exactly that version, any other (hosted Cloud reports a commit) the newest.
+// The one command that ends an API version conflict: a server that reports a
+// release version gets exactly that version, any other (hosted Cloud reports a
+// commit) the newest. The curl install upgrades itself.
 export function upgradeCommand(serverVersion){
  const version=typeof serverVersion==='string'?serverVersion.replace(/^v(?=\d)/,''):'';
- return `npm install -g @caveman-ai/cloud@${/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)?version:'rc'}`;
+ const exact=/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version);
+ if(process.env.CVM_STANDALONE)return `cvm upgrade${exact?` --version ${version}`:''}`;
+ return `npm install -g @caveman-ai/cloud@${exact?version:'latest'}`;
 }
 export const versionConflictMessage=(command=upgradeCommand(),then='run the command again')=>`This cvm and the Caveman server speak different API versions. Upgrade cvm (${command}), or install the cvm version that matches a self-hosted server, then ${then}.`;
 const statusExit=status=>status===401||status===403?3:status===409?4:status===429?7:status===422||status===400?2:1;
@@ -84,7 +85,7 @@ export class CloudClient {
   if(endpoint.protocol!=='https:' && !(endpoint.protocol==='http:' && (allowPlainHTTP===true || ['localhost','127.0.0.1','[::1]'].includes(endpoint.hostname))))throw new CloudError('cave_endpoint_invalid','Cloud endpoint must use HTTPS or loopback HTTP.',2);
   if(endpoint.username||endpoint.password||endpoint.search||endpoint.hash)throw new CloudError('cave_endpoint_invalid','Cloud endpoint cannot contain credentials, query, or fragment.',2);
   if(!Number.isInteger(timeout)||timeout<100||timeout>120000)throw new CloudError('cave_timeout_invalid','Timeout must be 100-120000 ms.',2);
-  this.baseURL=baseURL.replace(/\/$/,'');this.token=token;this.projectId=projectId;this.fetch=transport;this.timeout=timeout;
+  this.baseURL=baseURL.replace(/\/+$/,'').replace(/\/api\/v1$/,'');this.token=token;this.projectId=projectId;this.fetch=transport;this.timeout=timeout;
  }
  // method is GET without a body and POST with one, unless named (PATCH).
  async request(path,{body,headers={},signal,method}={}){
@@ -98,7 +99,8 @@ export class CloudClient {
   if(Number(response.headers.get('content-length'))>16*1024*1024)throw new CloudError('cave_result_too_large','Result exceeds 16 MiB; narrow the query.',6);
   const reader=response.body?.getReader();let bytes=0;const chunks=[];
   if(reader){try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>16*1024*1024){await reader.cancel();throw new CloudError('cave_result_too_large','Result exceeds 16 MiB; narrow the query.',6);}chunks.push(value);}}finally{reader.releaseLock();}}
-  let result;try{result=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{if(response.ok)throw new CloudError('cave_invalid_response','Cloud returned an invalid JSON response.',6);result={};}
+  // 204 No Content (a DELETE) has no body to parse.
+  let result;if(response.status===204)result={};else try{result=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{if(response.ok)throw new CloudError('cave_invalid_response','Cloud returned an invalid JSON response.',6);result={};}
   if(!response.ok){const error=result.error?.error??result.error??result;const retry=Number(response.headers.get('retry-after'));const failure=new CloudError(error.code??'cave_request_failed',error.message??`Cloud request failed (${response.status}).`,statusExit(response.status),retry>0?{...result,retry_after_seconds:retry}:result);failure.httpStatus=response.status;throw failure;}
   return result;
  }
@@ -202,6 +204,12 @@ function helpFormat(argv,fallback){
  return format;
 }
 const helpWord=word=>['--help','-h','help'].includes(word);
+// Use the same endpoint, credential and project precedence for direct CLI commands.
+export async function resolveCloudContext(host) {
+  const {cloudContext}=await import('./context.mjs');
+  return cloudContext(host).resolve();
+}
+
 // commands: what the host CLI answers itself (cvm setup, login, evals init ...), as {id, usage, summary}, so help lists them.
 export async function runCloudCLI(argv,{context:hostContext,login,commands:hostCommands=[]}={}){
  let format=process.stdout.isTTY?'table':'json';

@@ -158,7 +158,7 @@ test('a snapshot from the terminal: taken, listed, restored, made into a new san
 });
 
 // The sandbox the lab made larger than its one host (CAVE_SANDBOX_E2E_ROOM): cvm says it is starting and why, in the
-// vocabulary's sentence (public/sdk/parity/sandbox-reasons.json), never that it failed.
+// vocabulary's sentence (packages/parity/sandbox-reasons.json), never that it failed.
 const room=process.env.CAVE_SANDBOX_E2E_ROOM;
 test('a sandbox the fleet has no room for reads as starting, and why, from the terminal',{skip:api&&key&&room?false:'set CAVE_SANDBOX_E2E_API, CAVE_SANDBOX_E2E_KEY and CAVE_SANDBOX_E2E_ROOM (Caveman Cloud API runs it)'},async t=>{
  const {readFile}=await import('node:fs/promises');

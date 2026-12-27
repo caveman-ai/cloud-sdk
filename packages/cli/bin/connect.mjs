@@ -10,6 +10,7 @@
 // A sign-in happens in the browser: cvm prints its address, opens it when a
 // person is at a terminal, and reads the connector every 2 seconds for at most
 // 5 minutes until the sign-in lands.
+import {readFile} from 'node:fs/promises';
 import {createInterface} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
 import {parseArgs} from 'node:util';
@@ -82,6 +83,36 @@ const whole=(text,flag)=>{
  if(!/^\d+$/.test(text)||!Number.isSafeInteger(n)||n<1)throw usage(`${flag} is a whole number of 1 or more.`);
  return n;
 };
+const readTokenStream=async stream=>{
+ const chunks=[];let total=0;
+ for await(const chunk of stream){
+  const buf=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);
+  total+=buf.length;
+  if(total>8192)throw usage('A token or API key is at most 4,096 characters.');
+  chunks.push(buf);
+ }
+ return Buffer.concat(chunks).toString('utf8');
+};
+const authOf=async(c,values)=>{
+ const hasFile=values['token-file']!==undefined,hasStdin=Boolean(values['token-stdin']),noAuth=Boolean(values['no-auth']);
+ if(Number(hasFile)+Number(hasStdin)+Number(noAuth)>1)throw usage('Give only one of --token-file, --token-stdin, or --no-auth.');
+ if(!hasFile&&!hasStdin&&(values.header!==undefined||values.scheme!==undefined))throw usage('--header and --scheme require --token-file or --token-stdin.');
+ if(noAuth)return {auth_mode:'none'};
+ if(!hasFile&&!hasStdin)return null;
+ let raw;
+ if(hasFile){
+  try{raw=await readFile(values['token-file'],'utf8');}
+  catch(error){throw own('cave_usage',`Could not read --token-file: ${error?.code??'failed'}.`,2);}
+ }else{
+  raw=c.stdin?await readTokenStream(c.stdin):await readTokenStream(process.stdin);
+ }
+ const token=raw.trim();
+ if(!token||token.length>4096||/[\s\x00-\x1f\x7f]/.test(token))throw usage('A token or API key must be non-empty without spaces (at most 4,096 characters).');
+ const header=values.header?.trim(),scheme=values.scheme?.trim();
+ if(header!==undefined&&(!header||header.length>128||/[\s:\x00-\x1f\x7f]/.test(header)))throw usage('--header is an HTTP header name such as X-API-Key.');
+ if(scheme!==undefined&&(!scheme||scheme.length>32||/[\s\x00-\x1f\x7f]/.test(scheme)))throw usage('--scheme is up to 32 visible characters without spaces, such as Bearer or Token.');
+ return {auth_mode:'key',token,...(header?{auth_header:header}:{}),...(scheme?{auth_scheme:scheme}:{})};
+};
 // --effect TOOL=EFFECT, repeated: what the person says a tool does, over what
 // cvm was told it does.
 const effectsOf=list=>{
@@ -143,6 +174,7 @@ export function session(io,format,{width=9,api}={}){
  const out=io.out??(chunk=>process.stdout.write(chunk)),err=io.err??(chunk=>process.stderr.write(chunk));
  const c={format,width,out,
   say:format==='table'?out:err,
+  stdin:io.stdin,
   terminal:io.terminal??(()=>Boolean(process.stdin.isTTY&&process.stdout.isTTY)),
   ask:io.ask??terminalQuestion(),
   open:io.open??(()=>{}),
@@ -275,39 +307,61 @@ async function offerAccept(c,api,name,read,{yes,question,effects={},lines}){
 // writes.
 async function offerWrites(c,api,name,k){
  const s=k?.connection;
- if(!s||s.identity!=='person'||writesInProduction(s))return null;
- if(c.terminal()&&await c.confirm(`Let agents write with your sign-in to ${name} in production?`,false)){
+ if(!s||writesInProduction(s))return null;
+ if(s.identity!=='person'&&s.identity!=='service')return null;
+ const promptLabel=s.credential==='none'?`the public connector ${name}`:s.identity==='service'?`the service key for ${name}`:`your sign-in to ${name}`;
+ const shortLabel=s.credential==='none'?'this connector':s.identity==='service'?'the service key':'your sign-in';
+ if(c.terminal()&&await c.confirm(`Let agents write with ${promptLabel} in production?`,false)){
   const done=await api.request(`${BASE}/${enc(name)}/writes`,{body:{in:['production']}});
-  c.line('writes',`${name} writes in production with your sign-in.`);
+  c.line('writes',`${name} writes in production with ${shortLabel}.`);
   return done.connector??null;
  }
- c.line('reads',`${name} reads only: agents read with your sign-in. To let them write: cvm connect allow-writes ${name}`);
+ c.line('reads',`${name} reads only: agents read with ${shortLabel}. To let them write: cvm connect allow-writes ${name}`);
  return null;
 }
+
+const carryAuthHeader=(auth,before)=>{
+ if(!auth||auth.auth_mode!=='key'||auth.auth_header!==undefined||auth.auth_scheme!==undefined)return auth;
+ const conn=before?.connection;
+ if(!conn||conn.credential!=='bearer')return auth;
+ return {...auth,...(conn.auth_header?{auth_header:conn.auth_header}:{}),...(conn.auth_scheme?{auth_scheme:conn.auth_scheme}:{})};
+};
 
 // addFlow is cvm connect add, and what cvm deploy runs to connect a connector
 // it needs: add the connector (or, when one of that name exists, sign it in
 // again), wait for the sign-in, read its tools and offer to accept them, then
 // offer writes. The connector is read before anything starts: the wait is for
 // a sign-in later than the one it had then.
-export async function addFlow(c,{name,template,address,named:explicit,yes,noBrowser}){
+export async function addFlow(c,{name,template,address,named:explicit,yes,noBrowser,auth}){
  const api=await c.api();
  const before=await find(api,name);
- let authorize;
+ let authorize,k;
  if(before){
   if(address&&reachable(before.address)!==reachable(address))throw own('cave_code_connector_exists',`A connector named ${name} exists, at ${say(before.address,200)}. Pick another name with --name, or sign it in again: cvm connect add ${name}`,4);
-  c.line('connect',`${name} exists: signing it in again.${before.connection?.status==='connected'?' Its sign-in works until this one completes.':''}`);
-  authorize=(await api.request(`${BASE}/${enc(name)}/connect`,{body:{}}))?.authorize_url;
+  if(template&&before.template!==template)throw own('cave_code_connector_exists',`A connector named ${name} exists, at ${say(before.address,200)} (not the ${template} catalog template). Pick another name with --name.`,4);
+  if(auth){
+   const payload=carryAuthHeader(auth,before);
+   c.line('connect',`${name} exists: updating its ${payload.auth_mode==='none'?'public access':'API key'}.`);
+   k=(await api.request(`${BASE}/${enc(name)}/credential`,{body:payload}))?.connector;
+   c.line('',`✓ ${name}   connected (${payload.auth_mode==='none'?'public':'API key'})`);
+  }else{
+   c.line('connect',`${name} exists: signing it in again.${before.connection?.status==='connected'?' Its sign-in works until this one completes.':''}`);
+   authorize=(await api.request(`${BASE}/${enc(name)}/connect`,{body:{}}))?.authorize_url;
+  }
  }else{
-  const added=await api.request(BASE,{body:template?{template,...(explicit?{name}:{})}:{address,name}});
+  const added=await api.request(BASE,{body:{...(template?{template,...(explicit?{name}:{})}:{address,name}),...(auth??{})}});
   c.line('added',`${name}  ${say(added?.connector?.address,200)}${added?.connector?.template?'  (from the catalog)':''}`);
   authorize=added?.authorize_url;
+  if(!authorize&&added?.connector?.connection?.status==='connected'){
+   k=added.connector;
+   c.line('',`✓ ${name}   connected (${auth?.auth_mode==='none'?'public':'API key'})`);
+  }
  }
- let k=await signIn(c,api,name,authorize,{before,noBrowser,rotate:false});
+ if(!k)k=await signIn(c,api,name,authorize,{before,noBrowser,rotate:false});
  const read=await api.request(`${BASE}/${enc(name)}/read`,{body:{}});
  const accepted=await offerAccept(c,api,name,read,{yes,lines:true,question:n=>`Accept these ${count(n,'tool')}?`});
  k=await offerWrites(c,api,name,k)??k;
- return {added:!before,authorize_url:authorize,connector:k,read,accepted};
+ return {added:!before,...(authorize?{authorize_url:authorize}:{}),connector:k,read,accepted};
 }
 
 // acceptFlow is cvm connect accept after its read, and what cvm deploy runs for
@@ -327,7 +381,8 @@ async function add(c){
  }else if(/^[a-z][a-z0-9+.-]*:/i.test(target))throw usage('A connector\'s address is an https:// URL.');
  else template=named(target,'A catalog template');
  name=named(name??template,'--name');
- const done=await addFlow(c,{name,template,address,named:values.name!==undefined,yes:values.yes,noBrowser:values['no-browser']});
+ const auth=await authOf(c,values);
+ const done=await addFlow(c,{name,template,address,named:values.name!==undefined,yes:values.yes,noBrowser:values['no-browser'],auth});
  if(c.format!=='table')return c.print({schema_version:1,ok:true,status:done.accepted?'accepted':'connected',...done,...(done.accepted?{}:{next:`cvm connect accept ${name}`})});
  c.row('next',`name ${name} under connectors: in an agent's AGENT.md, then cvm deploy`);
 }
@@ -335,7 +390,13 @@ async function add(c){
 const lsState=k=>k?.state==='paused'?'paused':!k?.connection||k.connection.status==='pending'?'not connected':k.connection.status==='connected'?'ok':'needs sign-in';
 // Who signed it in; nobody (-) while no sign-in has completed: one started and
 // pending, or a first one that failed, has no signer yet.
-const lsSigned=s=>!s||s.status==='pending'||!s.signed_in_by&&!s.signed_in_by_name?'-':[say(s.signed_in_by_name??'someone',64),s.identity==='service'?'a service':'a person',...(writesInProduction(s)?[]:['reads only'])].join(', ');
+const lsSigned=s=>{
+ if(!s||s.status==='pending')return '-';
+ if(s.credential==='none')return writesInProduction(s)?'public (no auth)':'public (no auth), reads only';
+ if(!s.signed_in_by&&!s.signed_in_by_name)return '-';
+ const kind=s.credential==='bearer'?(s.auth_header?`API key (${say(s.auth_header,32)})`:'API key'):(s.identity==='service'?'a service':'a person');
+ return [say(s.signed_in_by_name??'someone',64),kind,...(writesInProduction(s)?[]:['reads only'])].join(', ');
+};
 // The accepted tools, then what a list waiting to be accepted changes, as the
 // server counts it against them (5.1: added, changed, removed); "changed" alone
 // when it counts none (a Caveman Cloud that sends no counts, or a list whose
@@ -422,9 +483,17 @@ async function accept(c){
 }
 
 async function rotate(c){
- const name=ref(c.args[0]),api=await c.api();
- // The sign-in as it is before the new one starts: the wait is for a later one.
+ const name=ref(c.args[0]),api=await c.api(),auth=await authOf(c,c.values);
+ // Read the existing connector so token-only rotation preserves custom header/scheme,
+ // and OAuth rotation waits for a sign-in later than the one it had.
  const before=await find(api,name);
+ if(auth){
+  const payload=carryAuthHeader(auth,before);
+  const answer=await api.request(`${BASE}/${enc(name)}/credential`,{body:payload});
+  if(c.format!=='table')return c.print({schema_version:1,ok:true,status:'connected',connector:answer?.connector});
+  c.row('connected',`${name}  ${payload.auth_mode==='none'?'public (no auth)':'API key updated'}`);
+  return;
+ }
  c.line('rotate',`${name}: its sign-in works until the new one completes.`);
  const started=await api.request(`${BASE}/${enc(name)}/connect`,{body:{}});
  const k=await signIn(c,api,name,started?.authorize_url,{before,noBrowser:c.values['no-browser'],rotate:true});
@@ -531,12 +600,12 @@ async function rm(c){
 // ---- the command ------------------------------------------------------------
 // flags: what a verb takes beyond --format and --help; args: how many names.
 const VERBS={
- add:{usage:'cvm connect add TEMPLATE|URL [--name NAME] [--no-browser] [--yes]',summary:'Add a connector from the catalog by its template\'s name, or any MCP server by its https:// address and --name, and sign it in for the whole team in the browser. A connector of that name already there is signed in again. Then its tools are read and listed; --yes, or a yes at the terminal, accepts them. A person\'s sign-in reads only until its signer lets agents write with it.',flags:['name','no-browser','yes'],args:[1,1],run:add},
+ add:{usage:'cvm connect add TEMPLATE|URL [--name NAME] [--token-file PATH | --token-stdin] [--header HEADER] [--scheme SCHEME] [--no-auth] [--no-browser] [--yes]',summary:'Add a connector from the catalog by its template\'s name, or any MCP server by its https:// address and --name, and connect it via OAuth in the browser, an API key/bot token (--token-file or --token-stdin, never on the command line), or public access (--no-auth). A connector of that name already there is reconnected. Then its tools are read and listed; --yes, or a yes at the terminal, accepts them. A sign-in reads only until writes are allowed.',flags:['name','token-file','token-stdin','header','scheme','no-auth','no-browser','yes'],args:[1,1],run:add},
  ls:{usage:'cvm connect ls',summary:'The connectors: state, who signed each in, its accepted tools, the deployments that use it and what waits.',args:[0,0],run:ls},
  test:{usage:'cvm connect test NAME',summary:'Ask the server for its tools with the shared sign-in, once: ok with the time and the count, or the problem.',args:[1,1],run:test},
  diff:{usage:'cvm connect diff NAME',summary:'Read the server\'s tools now and show what changed since the accepted list: each added, changed and removed tool.',args:[1,1],run:diff},
  accept:{usage:'cvm connect accept NAME [--version N] [--effect TOOL=read|write|external ...] [--yes]',summary:'Accept the list of tools read from the server, the one deploys build from. Without --version it reads first and shows the count by effect and every tool that acts outside. --effect says what a tool does over what cvm was told. Asks at a terminal unless --yes; with no terminal and no --yes, nothing is accepted.',flags:['version','effect','yes'],args:[1,1],run:accept},
- rotate:{usage:'cvm connect rotate NAME [--no-browser]',summary:'Sign the connector in again in the browser. The old sign-in works until the new one completes; nothing is redeployed.',flags:['no-browser'],args:[1,1],run:rotate},
+ rotate:{usage:'cvm connect rotate NAME [--token-file PATH | --token-stdin] [--header HEADER] [--scheme SCHEME] [--no-auth] [--no-browser]',summary:'Reconnect the connector in the browser, or replace its credential with an API key (--token-file or --token-stdin) or public access (--no-auth). The old OAuth sign-in works until the new one completes; nothing is redeployed.',flags:['token-file','token-stdin','header','scheme','no-auth','no-browser'],args:[1,1],run:rotate},
  pause:{usage:'cvm connect pause NAME [--reason TEXT]',summary:'Stop every call to the connector, from every agent, until it is resumed.',flags:['reason'],args:[1,1],run:pause},
  resume:{usage:'cvm connect resume NAME',summary:'Let calls to a paused connector through again.',args:[1,1],run:resume},
  'allow-writes':{usage:'cvm connect allow-writes NAME [--in production[,preview,development]] [--none]',summary:'Say where agents may write with the connector\'s sign-in (production unless --in says more); --none makes it read only. A person\'s sign-in is marked by the person who signed it in.',flags:['in','none'],args:[1,1],run:allowWrites},
@@ -547,7 +616,7 @@ const VERBS={
 };
 for(const spec of Object.values(VERBS))spec.flags??=[];
 const text={type:'string'},flag={type:'boolean'};
-const OPTIONS={name:text,'no-browser':flag,yes:{...flag,short:'y'},version:text,effect:{...text,multiple:true},reason:text,in:text,none:flag,to:text,tools:text,ceiling:text,revoke:flag,request:text,refuse:flag,for:text,format:text,help:{...flag,short:'h'}};
+const OPTIONS={name:text,'token-file':text,'token-stdin':flag,header:text,scheme:text,'no-auth':flag,'no-browser':flag,yes:{...flag,short:'y'},version:text,effect:{...text,multiple:true},reason:text,in:text,none:flag,to:text,tools:text,ceiling:text,revoke:flag,request:text,refuse:flag,for:text,format:text,help:{...flag,short:'h'}};
 const NOTES=[
  'A connector is named by the name agents write (lowercase letters, digits and single hyphens) or its id.',
  'A sign-in opens in the browser at a terminal (not with --no-browser or CAVE_NO_BROWSER); its address is printed either way, and cvm waits up to 5 minutes for it.',

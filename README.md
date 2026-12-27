@@ -6,20 +6,26 @@ Use `cvm` to deploy agents and run evals from a terminal or CI. The TypeScript, 
 
 ## CLI and MCP
 
-Requires Node 22.13 or later.
+On macOS and Linux, with nothing else to install:
 
 ```bash
-npm install -g @caveman-ai/cloud
-cvm setup
+curl -fsSL https://caveman.so/cloud/install.sh | sh
+cvm signup     # or cvm login
+cvm setup      # connect your coding agents
 ```
 
-If MCP reports `cave_operation_version_conflict`, install the CLI version recommended by your console and rerun `cvm setup`. For a console that specifies the release candidate, run `npm install -g @caveman-ai/cloud@rc`.
+With Node 22.13 or later, on any system: `npm install -g @caveman-ai/cloud`.
+
+If MCP reports `cave_operation_version_conflict`, run the upgrade the error names (`cvm upgrade` installs the newest) and rerun `cvm setup`.
 
 Setup uses browser sign-in when needed and selects a project. It installs the Caveman Cloud skill and registers the stdio MCP server for the coding agents you select. Supported clients include Claude Code, Codex, Cursor, VS Code, Windsurf, Gemini CLI and OpenCode.
 
 | To | Run |
 |---|---|
+| Create an account with GitHub, Google or email | `cvm signup` |
 | Sign in without configuring a coding agent | `cvm login` |
+| Sign in on a server or in a container | `cvm login --with-token < key-file` |
+| Call any API route as you | `cvm api /org/members` |
 | Set up two specific agents | `cvm setup --agent claude,codex` |
 | Choose a project up front | `cvm setup --project UUID` |
 | Remove the skill and MCP entries setup added | `cvm setup --remove` |

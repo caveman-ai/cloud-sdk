@@ -23,6 +23,12 @@
     },
     "sandbox": { "$ref": "#/$defs/sandbox" },
     "tools": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/tool" } },
+    "sensors": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/sensor" },
+      "description": "Declarative Caveman Sensors that can wake or park this agent at zero compute."
+    },
     "skills": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/skill" } },
     "subagents": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/subagent" } },
     "evals": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/evalFile" } },
@@ -205,7 +211,8 @@
             { "type": "boolean" },
             { "const": "after_untrusted" }
           ]
-        }
+        },
+        "gate": { "$ref": "#/$defs/toolGate" }
       },
       "allOf": [
         {
@@ -231,6 +238,31 @@
       "properties": {
         "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
         "path": { "$ref": "#/$defs/path", "description": "The skill's SKILL.md." }
+      }
+    },
+    "toolGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-tool Caveman Gate policy requiring verified human approval before execution.",
+      "properties": {
+        "action": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "risk": { "enum": ["low", "medium", "high", "critical"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 }
+      }
+    },
+    "sensor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind"],
+      "description": "Declarative Caveman Sensor specification attached to an agent.",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$" },
+        "kind": { "enum": ["http_poll", "webhook", "rss", "github", "slack", "linear", "gmail", "drive", "room"] },
+        "url": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "interval": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "filter": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "match": { "type": "object" }
       }
     },
     "subagent": {

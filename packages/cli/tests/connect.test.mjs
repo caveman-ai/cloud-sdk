@@ -32,9 +32,9 @@ async function api(t,routes={}){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const url=`http://127.0.0.1:${server.address().port}`;
  t.after(()=>new Promise(resolve=>server.close(resolve)));
- const run=async(argv,{terminal=false,answers=[],env={},onSleep}={})=>{
+ const run=async(argv,{terminal=false,answers=[],env={},onSleep,stdin}={})=>{
   const out=[],err=[],asked=[],opened=[],slept=[];let clock=0,interrupt;
-  const io={context:async()=>({baseURL:url,token:secret}),out:s=>{out.push(s);},err:s=>{err.push(s);},terminal:()=>terminal,
+  const io={context:async()=>({baseURL:url,token:secret}),out:s=>{out.push(s);},err:s=>{err.push(s);},terminal:()=>terminal,stdin,
    // A terminal echoes what was typed: the answer follows its question.
    ask:async(prompt,write)=>{write(prompt);asked.push(prompt.trim());const answer=answers.length?answers.shift():null;write(`${answer??''}\n`);return answer;},
    open:address=>opened.push(address),env,
@@ -666,4 +666,52 @@ test('cvm connect as a person types it: cvm.mjs dispatches, signs in as every ve
  assert.equal(rm.code,2);assert.equal(rm.json().fix,'cvm connect rm linear --yes');
  const signedOut=await f.spawned(['connect','ls'],{CAVE_API_URL:'http://127.0.0.1:9'});
  assert.equal(signedOut.code,3);assert.equal(signedOut.json().error.code,'cave_auth_required');
+});
+
+test('add and rotate with --token-file, --token-stdin, --header, --scheme and --no-auth skip browser OAuth and connect immediately without secrets on argv',async t=>{
+ const bodies=[];
+ const f=await api(t,{
+  [`GET ${C}/github`]:()=>[404,{error:{code:'cave_not_found',message:'no github'}}],
+  [`GET ${C}/docs`]:()=>[404,{error:{code:'cave_not_found',message:'no docs'}}],
+  [`GET ${C}/linear`]:()=>[200,{connector:F.connector({connection:{...F.connector().connection,credential:'bearer',auth_header:'X-API-Key',auth_scheme:'Token'}})}],
+  [`GET ${C}/notion`]:()=>[200,{connector:F.connector({name:'notion',template:null,address:'https://unrelated.example/mcp'})}],
+  [`POST ${C}`]:req=>{
+   bodies.push(req.body);
+   return [201,{connector:{...F.connector({name:req.body.name??req.body.template,connection:{...F.connector().connection,identity:'service',credential:req.body.auth_mode==='none'?'none':'bearer'}})}}];
+  },
+  [`POST ${C}/github/read`]:()=>[200,F.readFresh],
+  [`POST ${C}/github/accept`]:()=>[200,F.accepted(1,5)],
+  [`POST ${C}/docs/read`]:()=>[200,F.readFresh],
+  [`POST ${C}/docs/accept`]:()=>[200,F.accepted(1,5)],
+  [`POST ${C}/linear/credential`]:req=>{bodies.push(req.body);return [200,{connector:F.connector()}];},
+  [`POST ${C}/notion/credential`]:()=>{throw new Error('must not send catalog key to unrelated custom connector');},
+ });
+ // 1. Add with --token-file + custom --header + --scheme: connects immediately, reads & accepts tools without opening browser.
+ const dir=await mkdtemp(join(tmpdir(),'cvm-connect-tok-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const tokFile=join(dir,'token');
+ await writeFile(tokFile,'ghp_test123\n',{mode:0o600});
+ const r1=await f.run(['add','github','--token-file',tokFile,'--header','X-GitHub-Token','--scheme','Token','--yes']);
+ assert.equal(r1.code,0,r1.stdout+r1.stderr);
+ assert.equal(r1.opened.length,0);
+ assert.deepEqual(bodies[0],{template:'github',auth_mode:'key',token:'ghp_test123',auth_header:'X-GitHub-Token',auth_scheme:'Token'});
+
+ // 2. Add custom server with --no-auth: connects immediately with auth_mode: 'none'.
+ const r2=await f.run(['add','https://docs.example.com/mcp','--name','docs','--no-auth','--yes']);
+ assert.equal(r2.code,0,r2.stdout+r2.stderr);
+ assert.deepEqual(bodies[1],{address:'https://docs.example.com/mcp',name:'docs',auth_mode:'none'});
+
+ // 3. Token-only rotate on an existing custom-header connector preserves auth_header & auth_scheme.
+ const r3=await f.run(['rotate','linear','--token-stdin'],{stdin:['lin_api_999\n']});
+ assert.equal(r3.code,0,r3.stdout+r3.stderr);
+ assert.deepEqual(bodies[2],{auth_mode:'key',token:'lin_api_999',auth_header:'X-API-Key',auth_scheme:'Token'});
+
+ // 4. Catalog add matching an unrelated custom connector refuses without sending the key.
+ const r4=await f.run(['add','notion','--token-file',tokFile,'--yes']);
+ assert.equal(r4.code,4);
+ assert.equal(r4.json().error.code,'cave_code_connector_exists');
+
+ // 5. Invalid flag combos are refused locally with exit code 2.
+ assert.equal((await f.run(['add','github','--token-file',tokFile,'--no-auth'])).code,2);
+ assert.equal((await f.run(['add','github','--token-stdin','--no-auth'])).code,2);
+ assert.equal((await f.run(['add','github','--header','X-API-Key'])).code,2);
 });

@@ -23,6 +23,8 @@ const templatesRoot=new URL('../templates/',import.meta.url);
 export const TEMPLATES={
  ask:{summary:'Ask Caveman: answers questions about your agents from your own Caveman Cloud data (traces, spend, evals, reports), reading only, with no computer.',
   connector:'caveman',task:'Which agent spent the most in the last 7 days, and on what?'},
+ hello:{summary:'Minimal zero-connector starter agent with no computer. Deploy and run in under 30 seconds.',
+  task:'Say hello and summarize what you can help with in one sentence.'},
  'support-slack':{summary:'Durable Slack support agent with a knowledge-base Drive, refunds skill, and taint-aware approval escalation.',
   connector:'linear',task:'A customer asked for a $750 refund on invoice #4021 — check policy and draft next steps.'},
  'pr-reviewer':{summary:'GitHub PR reviewer with a nested security subagent and typed JSON output_schema.',
@@ -57,9 +59,10 @@ const slashed=path=>path.split(sep).join('/');
 // organization), deploy, run.
 export function nextCommands(name,dir,{instance}={}){
  const t=TEMPLATES[name],steps=[];
- if(t.connector)steps.push(hostedInstance(instance)
+ if(t.connector==='caveman')steps.push(hostedInstance(instance)
   ?{command:`cvm connect add ${t.connector}`,why:`sign Caveman's own MCP server in for your team, in your browser (once per organization; cvm deploy offers it too)`}
   :{command:`cvm connect add https://<your console's origin>/mcp --name ${t.connector}`,why:`sign this installation's own MCP server in for your team, in your browser (once per organization)`});
+ else if(t.connector)steps.push({command:`cvm connect add ${t.connector}`,why:`connect the ${t.connector} connector for your team (once per organization; cvm deploy offers it too)`});
  steps.push({command:`cvm deploy ${shell(dir)} --budget 1`,why:'store the agent and make it live as '+name+', at most $1 a session'});
  steps.push({command:`cvm run ${name} "${t.task}"`,why:'start a session and print its answer'});
  return steps;

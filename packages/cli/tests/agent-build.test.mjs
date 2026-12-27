@@ -7,7 +7,7 @@ import {mkdtemp,mkdir,writeFile,readFile,readdir,rm,symlink} from 'node:fs/promi
 import {tmpdir} from 'node:os';
 import {join,dirname,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {build,buildFiles,locate,readFrontmatter,agentFields,summaryLine,LIMITS} from '../bin/agent-build.mjs';
+import {build,buildFiles,checkSkill,locate,readFrontmatter,agentFields,summaryLine,LIMITS} from '../bin/agent-build.mjs';
 
 const bin=fileURLToPath(new URL('../bin/cvm.mjs',import.meta.url));
 const sha=text=>createHash('sha256').update(text).digest('hex');
@@ -22,7 +22,7 @@ const schemaValid=manifest=>assert.ok(validManifest(manifest),JSON.stringify(val
 const agentFile='---\nname: triage\ndescription: Triages support tickets\nmodel: auto\ntools:\n  - Read\n  - type: custom\n    name: lookup_order\n    description: Look up an order\n    input_schema: { type: object, properties: { id: { type: string } }, required: [id] }\n---\nYou triage support tickets.\n';
 const triage={
  'AGENT.md':agentFile,
- 'skills/refunds/SKILL.md':'---\nname: refunds\n---\nRefund rules.\n',
+ 'skills/refunds/SKILL.md':'---\nname: refunds\ndescription: Use when a customer asks for money back.\n---\nRefund rules.\n',
  'skills/refunds/a.md':'lower\n',
  'skills/refunds/B.md':'upper\n',
  'skills/notes/readme.txt':'not a skill: no SKILL.md\n',
@@ -60,6 +60,20 @@ test('one agent file builds alone, as AGENT.md, named by its file',async t=>{
  assert.equal(b.agentJSON,JSON.stringify(b.manifest,null,2)+'\n');
  assert.equal(b.digest,sha(b.agentJSON));
  assert.equal(b.count,2);
+ schemaValid(b.manifest);
+});
+
+test('secrets in AGENT.md names what the agent\'s commands read, and a bad or repeated name is refused by its line',async t=>{
+ assert.deepEqual(agentFields('---\nsecrets: [STRIPE_API_KEY, SLACK_BOT_TOKEN]\n---\n').secrets,['STRIPE_API_KEY','SLACK_BOT_TOKEN']);
+ assert.deepEqual(agentFields('---\nsecrets:\n  - STRIPE_API_KEY\n---\n').secrets,['STRIPE_API_KEY']);
+ for(const [text,pattern] of [
+  ['---\nsecrets: STRIPE_API_KEY\n---\n',/line 2: secrets must be a list of names/],
+  ['---\nsecrets: [stripe_key]\n---\n',/the secret "stripe_key" must be 1 to 64 capital letters/],
+  ['---\nsecrets:\n  - A_KEY\n  - A_KEY\n---\n',/line 4: the secret A_KEY is listed twice/],
+ ])assert.throws(()=>agentFields(text),error=>error.exitCode===2&&pattern.test(error.message),text);
+ const dir=await folder(t,{'AGENT.md':'---\nname: billing\nsecrets: [STRIPE_API_KEY]\n---\nCharge it.\n'});
+ const b=build(locate(dir));
+ assert.deepEqual(b.manifest.secrets,['STRIPE_API_KEY']);
  schemaValid(b.manifest);
 });
 
@@ -128,7 +142,7 @@ test('with no path: the folder\'s AGENT.md, else the one agent under .caveman/ag
  const repo=await folder(t,{'.caveman/agents/support.md':'Support.\n'},{name:'repo'});
  result=await run(['agent','build'],repo);
  assert.equal(result.code,0,result.stdout);assert.equal(JSON.parse(result.stdout).agent,'support');
- const nested=await folder(t,{'.caveman/agents/coder/AGENT.md':'Code.\n','.caveman/agents/coder/skills/git/SKILL.md':'Git.\n'},{name:'nested'});
+ const nested=await folder(t,{'.caveman/agents/coder/AGENT.md':'Code.\n','.caveman/agents/coder/skills/git/SKILL.md':'---\nname: git\ndescription: Use for commits.\n---\nGit.\n'},{name:'nested'});
  result=await run(['agent','build'],nested);
  assert.equal(result.code,0,result.stdout);assert.deepEqual(JSON.parse(result.stdout).manifest.skills,[{name:'git',path:'skills/git/SKILL.md'}]);
  const many=await folder(t,{'.caveman/agents/b.md':'B.\n','.caveman/agents/a/AGENT.md':'A.\n'},{name:'many'});
@@ -159,6 +173,14 @@ test('a file that is not UTF-8 text is refused by name',async t=>{
 });
 test('a file over its limit is refused by name',async t=>{
  await refused(t,{'skills/big/SKILL.md':'x'.repeat(LIMITS.file+1)},/^skills\/big\/SKILL\.md is 2\.0 MB, over the 2\.0 MB one file may be/);
+ // A skill that would not load is refused here, before the upload Cloud would refuse.
+ await refused(t,{'skills/refunds/SKILL.md':'Refund rules.\n'},/^skills\/refunds\/SKILL\.md: open it with a frontmatter block/);
+ await refused(t,{'skills/refunds/SKILL.md':'---\nname: refunds\n---\nRefund rules.\n'},/^skills\/refunds\/SKILL\.md: add description:/);
+ await refused(t,{'skills/refunds/SKILL.md':'---\nname: returns\ndescription: Refunds.\n---\n'},/^skills\/refunds\/SKILL\.md: its frontmatter's name is "returns"/);
+ await refused(t,{'skills/refunds-/SKILL.md':'---\nname: refunds-\ndescription: Refunds.\n---\n'},/^skills\/refunds-\/: a skill's folder name is its name/);
+ // YAML cvm does not read line by line is left to Cloud's check, never refused here.
+ for(const front of ['{"name": "refunds", "description": "Refunds."}','"name": refunds\n"description": Refunds.','name: refunds\ndescription:\n  Refunds, said\n  over two lines.'])
+  assert.doesNotThrow(()=>checkSkill('refunds',`---\n${front}\n---\nRefund rules.\n`),front);
  const dir=await folder(t,{'AGENT.md':'x'.repeat(LIMITS.agentFile+1)},{name:'huge'});
  const result=await run(['agent','build','huge'],dirname(dir));
  assert.equal(result.code,2);assert.match(JSON.parse(result.stdout).error.message,/^AGENT\.md is 256 KB, over the 256 KB one agent file may be/);
@@ -232,11 +254,12 @@ const spec61='---\nname: triage\nconnectors:\n  linear: { tools: [list_issues, g
 
 test('a build without connectors or budgets is byte for byte what it was before they were read',async t=>{
  // The digest of the triage folder's agent.json on the commit before connectors
- // (486fe276b), built by cvm 0.0.0. A release stamps its own version into
+ // (486fe276b), built by cvm 0.0.0, taken again when the fixture's skill gained
+ // the description every SKILL.md needs. A release stamps its own version into
  // built_by, so the version is put back before the bytes are compared.
  const b=build(locate(await folder(t,triage)));
  const as000=b.agentJSON.replace(`"version": ${JSON.stringify(b.manifest.built_by.version)}`,'"version": "0.0.0"');
- assert.equal(sha(as000),'31ede7c8dfc8534a6097bda660f9de5e32969f54e7462b4ea8296b9a8e7e0da2');
+ assert.equal(sha(as000),'f9f963988ba3b23c4f195c8673018a4b0f3b1b1f4de3d5ed791d08f89553f258');
  assert.ok(!('connectors' in b.manifest)&&!('budgets' in b.manifest));
  assert.doesNotMatch(b.agentJSON,/connector|budget/);
 });
@@ -379,4 +402,46 @@ test('help answers without a sign-in or a request',async t=>{
  const family=await run(['agent','--help','--format','json'],dir);
  assert.ok(JSON.parse(family.stdout).verbs.some(v=>v.verb==='build'));
  assert.ok(relative(dir,bin).length>0);
+});
+
+test('per-tool gate policies and top-level sensors are preserved and validated against the build schema',async t=>{
+ const agentMd=`---
+name: billing-desk
+description: Billing desk with gated refund tool and webhook sensor
+engine: caveman
+computer: none
+tools: [{"type":"custom","name":"issue_refund","description":"Refund invoice","input_schema":{"type":"object","properties":{"amount":{"type":"number"}}},"gate":{"action":"stripe.refund","risk":"critical","summary":"Refund invoice"}}]
+sensors: [{"name":"stripe-dispute","kind":"webhook","filter":"type == 'charge.dispute.created'","match":{"eventType":"charge.dispute.created"}}]
+---
+Refund with approval.
+`;
+ const dir=await folder(t,{'AGENT.md':agentMd});
+ const b=build(locate(dir));
+ schemaValid(b.manifest);
+ assert.deepEqual(b.manifest.tools[0].gate,{action:'stripe.refund',risk:'critical',summary:'Refund invoice'});
+ assert.deepEqual(b.manifest.sensors,[{name:'stripe-dispute',kind:'webhook',filter:"type == 'charge.dispute.created'",match:{eventType:'charge.dispute.created'}}]);
+
+ // Invalid gate / sensor must fail closed (never silently dropped).
+ for(const [text,pattern] of [
+  ['---\nname: x\ntools: [{"type":"custom","name":"t","description":"d","input_schema":{"type":"object"},"gate":{"risk":"extreme"}}]\n---\nx\n',/gate\.risk must be low, medium, high or critical/],
+  ['---\nname: x\ntools: [{"type":"custom","name":"t","description":"d","input_schema":{"type":"object"},"gate":{"unknown":true}}]\n---\nx\n',/gate takes action, risk and summary/],
+  ['---\nname: x\nsensors: [{"name":"s1","kind":"bogus"}]\n---\nx\n',/sensor s1's kind must be one of/],
+  ['---\nname: x\nsensors: [{"name":"s1","kind":"webhook"},{"name":"s1","kind":"github"}]\n---\nx\n',/sensor s1 is listed twice/],
+ ])assert.throws(()=>agentFields(text),error=>error.exitCode===2&&error.code==='cave_usage'&&pattern.test(error.message),text);
+});
+
+test('subagents deduplicate folder subagents named in frontmatter and never emit bare strings',async t=>{
+ const dir=await folder(t,{
+  'AGENT.md':'---\nname: lead\nsubagents:\n  - reviewer\n  - name: escalation\n    deployment: billing-escalation\n---\nCoordinate.\n',
+  'agents/reviewer/AGENT.md':'---\nname: reviewer\n---\nReview diffs.\n',
+ });
+ const b=build(locate(dir));
+ schemaValid(b.manifest);
+ assert.deepEqual(b.manifest.subagents,[
+  {name:'reviewer',path:'agents/reviewer/AGENT.md'},
+  {name:'escalation',deployment:'billing-escalation'},
+ ]);
+
+ // Dangling frontmatter string subagent fails closed.
+ await refused(t,{'AGENT.md':'---\nname: lead\nsubagents: [missing]\n---\nCoordinate.\n'},/without agents\/missing\/AGENT\.md/);
 });

@@ -18,6 +18,7 @@ and official Cloud agent skills.
 | `python/caveman-sdk/` | `caveman-sdk` (stdlib-only Python 3.13+ SDK, `caveman_cloud`) | MIT |
 | `python/caveman-litellm/` | LiteLLM callback connector for Caveman routing & telemetry | MIT |
 | `go/` | `github.com/caveman-ai/sdk-go` (standalone Go client) | MIT |
+| `install.sh`, `scripts/build-standalone.mjs` | What `curl https://caveman.so/cloud/install.sh \| sh` runs, and the self-contained `cvm` archives (with Node.js) a release carries for it | Apache-2.0 |
 | `drive-mount/` | `caveman-drive-mount` (standalone Go zero-kext WebDAV desktop mount daemon for `cvm drive mount`) | Apache-2.0 |
 | `contracts/` | Sanitized public `openapi.json`, `operations.public.json`, `criterion-registry.json`, JSON schemas | MIT |
 | `parity/`, `packages/parity/`, `python/parity/` | Cross-language wire parity fixtures (TS, Python, Go must agree) | MIT |
@@ -56,4 +57,4 @@ node --test skills/budget.test.mjs
 - Stage explicit paths (`git commit --only -- <paths>`), never `git add -A`.
 - Run `node scripts/check-public-hygiene.mjs` and the checks above before pushing.
 - Open a pull request against `main` and squash-merge once CI is green.
-- Releases run through `.github/workflows/release.yml` on `v*` tags (or manual dispatch on a green `main` commit).
+- Releases run through `.github/workflows/release.yml` on `v*` tags (or manual dispatch on a green `main` commit). The tag is `packages/cli`'s version, and every release carries the `cvm` archives: `install.sh` reads the newest one.

@@ -8,7 +8,7 @@ A sandbox is an isolated Firecracker computer in Caveman Cloud with zero provide
 
 | | |
 |---|---|
-| CLI | `npm i -g @caveman-ai/cloud` (the `cvm` command) |
+| CLI | `curl -fsSL https://caveman.so/cloud/install.sh \| sh`, or `npm i -g @caveman-ai/cloud` (the `cvm` command) |
 | TypeScript | `npm i @caveman-ai/sdk` (Node 22.13 or later; import `@caveman-ai/sdk/sandboxes`) |
 | Python | `pip install https://github.com/caveman-ai/cloud-sdk/releases/download/v2.0.0/caveman_sdk-2.0.0-py3-none-any.whl` (3.13 or later; `from caveman_cloud import Sandboxes`) |
 | Go | Install from source: clone this repository and add `replace github.com/caveman-ai/sdk-go => ../cloud-sdk/go` ([steps](sdk-go.mdx)) |
