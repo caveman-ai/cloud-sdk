@@ -175,6 +175,8 @@ test('open prints the console beside the signed-in API, and refuses to leave it'
  assert.equal((await f.run(['open','traces','--print'])).stdout,'https://app.caveman.so/traces\n');
  assert.equal((await f.run(['login','--instance',f.url])).code,0);
  assert.equal((await f.run(['open','traces','--print'])).stdout,'https://console.invalid/traces\n');
+ assert.equal((await f.run(['open','--print'],{env:{CAVE_API_URL:f.url+'/'}})).stdout,'https://console.invalid/\n');
+ assert.equal((await f.run(['open','--print'],{env:{CAVE_API_URL:'https://api.other.example'}})).stdout,'https://app.other.example/\n');
 });
 
 test('upgrade leaves a source checkout alone and refuses what is not a version',async t=>{
@@ -201,6 +203,12 @@ test('sandbox commands use a key of this person and project, and never another\'
  // Another person in the first project.
  f.signIn({access_token:session('o','v')});
  assert.equal((await used())[0][0],mint);
+ // A key that names its person is not used for a sign-in that names none.
+ f.signIn({access_token:'opaque'});f.personalKey({owner:'o/u'});assert.equal((await used())[0][0],mint);
+ // Signed out, the key works in its own project and says so for another.
+ writeFileSync(f.at('cloud.json'),JSON.stringify({baseURL:f.url}));f.seen.length=0;
+ const wrong=await f.run(['run-box','true'],{env:{CAVE_PROJECT_ID:elsewhere}});assert.equal(wrong.code,2,wrong.stdout);assert.deepEqual(f.seen,[]);
+ assert.deepEqual(await used(),[[run,`Bearer ${key}`]]);
  // A key signed in with, a profile and the opt-out are used as they are.
  f.signIn({access_token:'cave_live_signed_in_with'});assert.deepEqual(await used(),[[run,'Bearer cave_live_signed_in_with']]);
  f.signIn({access_token:token});assert.deepEqual(await used({CAVE_NO_AUTO_KEY:'1'}),[[run,`Bearer ${token}`]]);
@@ -214,6 +222,14 @@ test('logout ends every sandbox key on this computer',async t=>{
  assert.equal((await f.run(['logout'])).code,0);
  assert.deepEqual(f.seen.map(s=>s.at).filter(at=>at.startsWith('DELETE')).sort(),['DELETE /api/v1/code/service-accounts/s1/keys/k1','DELETE /api/v1/code/service-accounts/s1/keys/k2']);
  assert.ok(!existsSync(f.at('code-key'))&&!existsSync(f.at(`code-key-${elsewhere}`)));
+});
+
+test('logout asks another address about its key with that key alone, and says when it stays live',async t=>{
+ const f=await fixture(t),there=await fixture(t,{'DELETE /api/v1/code/service-accounts/s1/keys/k1':[403,{}]});
+ f.signIn();f.personalKey({origin:there.url});
+ const result=await f.run(['logout']);
+ assert.equal(result.code,0);assert.match(result.stderr,/Could not revoke the sandbox key k1/);
+ assert.deepEqual(there.seen.map(s=>s.auth),[`Bearer ${key}`]);assert.ok(f.seen.every(s=>s.auth!==`Bearer ${key}`));
 });
 
 test('a quota change keeps every limit it does not name',async t=>{

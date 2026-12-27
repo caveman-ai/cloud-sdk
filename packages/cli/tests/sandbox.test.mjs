@@ -2,7 +2,7 @@
 // SDK's fake Cloud): the installed command, run as a user runs it, in an isolated HOME.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {chmod,mkdir,mkdtemp,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
 import {connect} from 'node:net';
 import {tmpdir} from 'node:os';
@@ -765,4 +765,16 @@ test('sandbox up makes each folder of the project before the files in it',async 
  assert.equal(r.code,0,r.stdout+r.stderr);
  assert.equal(r.json().synced_files,3);
  assert.equal(String(fake.state.files.get('/workspace/src/deep/a.js').data),'2\n');
+});
+
+test('sandbox up skips what git ignores in a worktree and by core.excludesFile',async t=>{
+ const top=await mkdtemp(join(tmpdir(),'cvm-worktree-'));t.after(()=>rm(top,{recursive:true,force:true}));
+ const main=join(top,'main'),tree=join(top,'tree');await mkdir(main);
+ const git=(...args)=>execFileSync('git',['-C',main,'-c','user.name=Test','-c','user.email=test@example.invalid','-c','commit.gpgsign=false',...args],{stdio:'ignore'});
+ git('init');git('commit','--allow-empty','-m','x');git('worktree','add',tree);
+ await writeFile(join(top,'mine'),'global-notes.txt\n');git('config','core.excludesFile',join(top,'mine'));
+ await writeFile(join(main,'.git','info','exclude'),'local-notes.txt\nprivate/\n');
+ await mkdir(join(tree,'private'));
+ for(const name of ['app.js','local-notes.txt','global-notes.txt','private/a.txt'])await writeFile(join(tree,name),'x');
+ assert.deepEqual(collectWorkspaceFiles(tree).map(f=>f.rel),['app.js']);
 });

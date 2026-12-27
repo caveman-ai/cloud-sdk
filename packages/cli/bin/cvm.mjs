@@ -256,7 +256,12 @@ async function logout(args=[]){
   // service-account DELETE also ends computer tickets bound to the key. The
   // local copy goes either way below; a key the server did not confirm gone is
   // named so it can be revoked in the console.
-  for(const record of personalKeys)if(record.origin===canonicalOrigin(baseURL)&&!await revokePersonalKey(record,credentials.access_token,project))keyStillLive(record);
+  // A key of another address is asked about there, with itself: this sign-in is
+  // sent nowhere but its own address.
+  for(const record of personalKeys){
+   const here=record.origin===canonicalOrigin(baseURL);
+   if(!await revokePersonalKey(record,here?credentials.access_token:record.key,here?project:undefined))keyStillLive(record);
+  }
   // The gateway key is gone only when the server says so (404 cave_key_not_found):
   // after any other answer this is the last copy of a live key, so it stays.
   if(project&&credentials.gateway_key_id){
@@ -450,7 +455,7 @@ const selected=async()=>(await client()).resolveCloudContext(context);
 // Where cvm open goes: the selected profile's own address, else this sign-in's.
 async function consoleOf(){
  const meta=readConfig(),{profile,baseURL}=await selected();
- return profile==='default'&&!process.env.CAVE_API_URL&&meta.consoleURL||baseURL;
+ return profile==='default'&&canonicalOrigin(baseURL)===canonicalOrigin(meta.baseURL)&&meta.consoleURL||baseURL;
 }
 // What only the operation form of `evals validate` and `evals run` takes.
 // A bare id is the experiment to run, unless it is the value of --project.

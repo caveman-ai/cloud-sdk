@@ -13,6 +13,7 @@ import {once} from 'node:events';
 import {createReadStream,existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {open,rename,rm,stat} from 'node:fs/promises';
 import {createServer} from 'node:net';
+import {execFileSync} from 'node:child_process';
 import {homedir} from 'node:os';
 import {basename,dirname,join,posix,resolve} from 'node:path';
 import {CloudError,inertJSON} from '../dist/cloud-client.mjs';
@@ -442,13 +443,20 @@ export function collectWorkspaceFiles(root,optsOrMaxFiles=500,maxBytesArg=2*1024
     if(SYNC_SKIP_DIRS.has(name)||isGitignored(rel,name,true,rules))continue;
     walk(full,rel,rules);
    }else if(entry.isFile()){
-    if(isSecretFileName(name)||isGitignored(rel,name,false,rules))continue;
+    // In a worktree or a submodule .git is a file that points into this computer.
+    if(name==='.git'||isSecretFileName(name)||isGitignored(rel,name,false,rules))continue;
     const raw=readFileSync(full);
     if(raw.byteLength<=maxBytes)files.push({rel,data:raw});
    }
   }
  };
- // Files git ignores by the checkout's own list or the person's, not a .gitignore.
+ // What git ignores for any reason: a parent's .gitignore, the checkout's own
+ // exclude file (a worktree's too) and the person's core.excludesFile. No git or
+ // no checkout: the lists below, where git keeps them by default. A checkout's
+ // config may name a program to watch files, which is not run.
+ try{
+  for(const path of execFileSync('git',['-C',absRoot,'-c','core.fsmonitor=false','ls-files','--others','--ignored','--exclude-standard','--directory','-z'],{encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:20000,maxBuffer:64<<20}).split('\0'))if(path)excludedAbs.add(resolve(absRoot,path));
+ }catch{}
  const personal=[join(process.env.XDG_CONFIG_HOME||join(homedir(),'.config'),'git','ignore'),join(absRoot,'.git','info','exclude')].flatMap(path=>{try{return parseGitignore(readFileSync(path,'utf8'),'');}catch{return [];}});
  if(existsSync(absRoot))walk(absRoot,'',personal);
  return files;
