@@ -289,10 +289,10 @@ export function personalKeyPaths() {
 // one made for another account or project is never used in its place.
 export async function personalKeyContext(context) {
   const ctx = await context();
-  // Signed out, code-key is the credential there is, and it works in its own project only.
-  const only = readCachedPersonalKeyRecord();
-  if (ctx.token && ctx.token === only?.key && ctx.projectId && only.project_id && only.project_id !== ctx.projectId) {
-    throw Object.assign(new CloudError('cave_project_required', `The key saved on this computer is for project ${only.project_id}, not ${ctx.projectId}. Run cvm login to use another project.`, 2), {local: true});
+  // Signed out, the saved code-key stands in (keyProject says whose), and it
+  // works in its own project only. A key given explicitly is used as it is.
+  if (ctx.keyProject && ctx.projectId && ctx.keyProject !== ctx.projectId && (ctx.profile ?? 'default') === 'default') {
+    throw Object.assign(new CloudError('cave_project_required', `The key saved on this computer is for project ${ctx.keyProject}, not ${ctx.projectId}. Run cvm login to use another project.`, 2), {local: true});
   }
   if (!ctx.token || ctx.token.startsWith('cave_') || process.env.CAVE_TOKEN || process.env.CAVE_NO_AUTO_KEY || (ctx.profile ?? 'default') !== 'default') return ctx;
   const origin = canonicalOrigin(ctx.baseURL), owner = ownerOf(ctx.token);

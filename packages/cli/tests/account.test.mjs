@@ -209,6 +209,9 @@ test('sandbox commands use a key of this person and project, and never another\'
  writeFileSync(f.at('cloud.json'),JSON.stringify({baseURL:f.url}));f.seen.length=0;
  const wrong=await f.run(['run-box','true'],{env:{CAVE_PROJECT_ID:elsewhere}});assert.equal(wrong.code,2,wrong.stdout);assert.deepEqual(f.seen,[]);
  assert.deepEqual(await used(),[[run,`Bearer ${key}`]]);
+ // The same key given explicitly is used as given, in any project.
+ assert.deepEqual(await used({CAVE_TOKEN:key,CAVE_API_URL:f.url,CAVE_PROJECT_ID:elsewhere}),[[run,`Bearer ${key}`]]);
+ f.signIn({access_token:key});assert.deepEqual(await used({CAVE_PROJECT_ID:elsewhere}),[[run,`Bearer ${key}`]]);
  // A key signed in with, a profile and the opt-out are used as they are.
  f.signIn({access_token:'cave_live_signed_in_with'});assert.deepEqual(await used(),[[run,'Bearer cave_live_signed_in_with']]);
  f.signIn({access_token:token});assert.deepEqual(await used({CAVE_NO_AUTO_KEY:'1'}),[[run,`Bearer ${token}`]]);

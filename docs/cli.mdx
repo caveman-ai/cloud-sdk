@@ -36,6 +36,8 @@ Both open the browser, where you pick a method, check that the code matches your
 | Passkey | `cvm login`, then **Use a passkey** |
 | API key, with no browser | `cvm login --with-token < key-file` |
 
+With single sign-on, the approval page gives `cvm` **Project access**: one project, with the access you tick on the page. It is not the full sign-in the other methods give, because your company's identity provider vouches for you in its workspace only.
+
 Over SSH, `cvm login --no-browser` prints a link to open on another device. In CI, set `CAVE_TOKEN` instead of signing in. An agent creates its own account without a browser: `cvm signup --accept-terms --email you@company.com`, then `cvm verify CODE` with the code emailed to you.
 
 If MCP reports `cave_operation_version_conflict`, run `cvm upgrade` and rerun `cvm setup`.

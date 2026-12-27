@@ -98,12 +98,12 @@ async function context(){
  // The saved credential was issued by the saved address and is sent nowhere
  // else: another CAVE_API_URL needs its own CAVE_TOKEN (or matching code-key).
  if(meta.baseURL&&canonicalOrigin(baseURL)!==canonicalOrigin(meta.baseURL)){
-  return {baseURL,token:personalMatches?.key,projectId:process.env.CAVE_PROJECT_ID||personalMatches?.project_id};
+  return {baseURL,token:personalMatches?.key,projectId:process.env.CAVE_PROJECT_ID||personalMatches?.project_id,keyProject:personalMatches?.project_id};
  }
  let credentials=decode(storedSecret(meta));
  if(!meta.logoutPendingLocalCleanup&&credentials.refresh_token&&expiresSoon(credentials.access_token))credentials=await refresh(meta,credentials,baseURL);
  if(credentials.access_token)return {baseURL,token:credentials.access_token,projectId:projectId??credentials.project_id};
- return {baseURL,token:personalMatches?.key,projectId:projectId??personalMatches?.project_id};
+ return {baseURL,token:personalMatches?.key,projectId:projectId??personalMatches?.project_id,keyProject:personalMatches?.project_id};
 }
 const post=(url,body,headers={})=>fetch(url,{method:'POST',redirect:'error',headers:{'content-type':'application/json','x-cave-client':'cli',...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
 function openBrowser(url){
