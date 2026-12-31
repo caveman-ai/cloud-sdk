@@ -446,7 +446,7 @@
     },
     {
       "id": "caveman-sandbox",
-      "summary": "Create, exec in, snapshot, fork, and pool zero-credential Firecracker sandboxes with cvm sandbox and cvm pools.",
+      "summary": "Create, exec in, snapshot, fork, and pool zero-credential cloud sandboxes with cvm sandbox and cvm pools.",
       "delivery": [
         "cli"
       ],

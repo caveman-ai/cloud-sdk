@@ -2,7 +2,7 @@
 name: caveman-build
 description: >
   Master guide for building anything on Caveman Cloud: Agents (AGENT.md),
-  Deployments, Durable Sessions, Connectors, Firecracker Sandboxes and Pools,
+  Deployments, Durable Sessions, Connectors, Cloud Sandboxes and Pools,
   Drives, Human Gates, Rooms, Listeners, Workflows, Tenant Apps, Stacks, Evals, Router,
   and TypeScript, Python, and Go SDKs.
 ---

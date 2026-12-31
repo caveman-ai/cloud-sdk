@@ -1,8 +1,8 @@
 # Sandboxes quickstart
 
-> **Invite-only preview on hosted Cloud.** Bare Firecracker sandboxes are enabled per invited organization on hosted Caveman Cloud, or on self-hosted installations with the sandbox API enabled.
+> **Invite-only preview on hosted Cloud.** Cloud sandboxes are enabled per invited organization on hosted Caveman Cloud, or on self-hosted installations with the sandbox API enabled.
 
-A sandbox is an isolated Firecracker computer in Caveman Cloud with zero provider or user credentials inside it. You create one, run commands in it from outside, take snapshots, fork new sandboxes from them, put it to sleep, and delete it. Each sandbox is created and operated with an organization's `code:run` key, which acts as its service account and sees only the sandboxes that service account created.
+A sandbox is an isolated Linux computer in Caveman Cloud with zero provider or user credentials inside it. You create one, run commands in it from outside, take snapshots, fork new sandboxes from them, put it to sleep, and delete it. Each sandbox is created and operated with an organization's `code:run` key, which acts as its service account and sees only the sandboxes that service account created.
 
 ## 1. Install
 

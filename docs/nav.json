@@ -23,7 +23,7 @@
           "slug": "sdk/sandboxes",
           "title": "Sandboxes",
           "file": "sandboxes.mdx",
-          "blurb": "Create, exec, copy files, port-forward, snapshot, and fork Firecracker sandboxes."
+          "blurb": "Create, exec, copy files, port-forward, snapshot, and fork cloud sandboxes."
         },
         {
           "slug": "sdk/deploy",
