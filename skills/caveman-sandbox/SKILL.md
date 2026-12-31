@@ -2,13 +2,13 @@
 name: caveman-sandbox
 description: >
   Create, run commands in, copy files to/from, snapshot, fork, expose ports on,
-  and pool zero-credential Firecracker sandboxes with `cvm sandbox`, `cvm pools`,
+  and pool zero-credential cloud sandboxes with `cvm sandbox`, `cvm pools`,
   and the TS/Python/Go Sandboxes and ComputerPools SDKs.
 ---
 
 # Caveman Sandboxes & Computer Pools
 
-Zero-credential Firecracker microVMs driven from outside through the Caveman
+Zero-credential isolated microVMs driven from outside through the Caveman
 Relay. Paused/sleeping sandboxes keep their disk at zero compute cost.
 
 ## 1. 30-second start

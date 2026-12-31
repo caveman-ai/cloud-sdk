@@ -6811,7 +6811,7 @@
     {
       "id": "computers.run",
       "version": "1",
-      "summary": "Boot or reuse a Firecracker sandbox, stage optional inline files and env vars, run a command, and return stdout, stderr and exit_code in one HTTP call.",
+      "summary": "Boot or reuse a cloud sandbox, stage optional inline files and env vars, run a command, and return stdout, stderr and exit_code in one HTTP call.",
       "method": "POST",
       "path": "/code/computers/run",
       "permissions": [

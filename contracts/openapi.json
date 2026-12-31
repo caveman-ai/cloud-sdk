@@ -1950,7 +1950,7 @@
     },
     "/code/computers/run": {
       "post": {
-        "summary": "Run a command in a Firecracker sandbox in one HTTP call",
+        "summary": "Run a command in a cloud sandbox in one HTTP call",
         "responses": {
           "200": {
             "description": "Command completed and returned stdout, stderr and exit_code.",
@@ -51876,7 +51876,7 @@
           },
           "deep_asleep": {
             "type": "boolean",
-            "description": "Asleep long enough that its disk was kept as a snapshot and released: a wake restores the disk first, so it takes longer than waking from plain sleep, and its files are all there. Only where this installation's computers keep a long sleep's disk that way (Kubernetes); on the Firecracker fleet, which runs bare computers, it stays false."
+            "description": "Asleep long enough that its disk was kept as a snapshot and released: a wake restores the disk first, so it takes longer than waking from plain sleep, and its files are all there. Only where this installation's computers keep a long sleep's disk that way; false on every other."
           },
           "sleep_reason": {
             "type": "string",
@@ -52317,7 +52317,7 @@
           },
           "deep_asleep": {
             "type": "boolean",
-            "description": "As on CodeComputer: a long sleep's disk kept as a snapshot, so a slower wake. False on the Firecracker fleet, which runs bare computers."
+            "description": "As on CodeComputer: a long sleep's disk kept as a snapshot, so a slower wake. False where this installation's computers keep no disk that way."
           },
           "sleep_reason": {
             "type": "string",
