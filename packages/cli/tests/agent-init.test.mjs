@@ -78,3 +78,27 @@ test('cvm agent init refuses an unknown template, a folder that holds AGENT.md, 
  const family=await run(['agent','--help','--format','json'],cwd);
  assert.ok(family.json().verbs.some(v=>v.verb==='init'));
 });
+
+test('cvm agent init hello writes zero-connector starter and support-slack prints linear connector cleanly on self-hosted',async t=>{
+ const cwd=await scratch(t);
+ const hello=await run(['agent','init','hello','--format','json'],cwd);
+ assert.equal(hello.code,0,hello.stdout+hello.stderr);
+ const hOut=hello.json();
+ assert.equal(hOut.agent,'hello');
+ assert.deepEqual(hOut.connectors,[]);
+ assert.deepEqual(hOut.next.map(s=>s.command),[
+  'cvm deploy hello --budget 1',
+  'cvm run hello "Say hello and summarize what you can help with in one sentence."',
+ ]);
+
+ // Non-caveman connectors (linear) must NEVER print <console>/mcp or "Caveman's own MCP server".
+ for(const instance of ['https://api.caveman.so','https://cloud.acme.example']){
+  const subDir=instance.includes('acme')?'slack-self':'slack-hosted';
+  const res=await run(['agent','init','support-slack',subDir,'--format','json'],cwd,{CAVE_API_URL:instance});
+  assert.equal(res.code,0,res.stdout+res.stderr);
+  const sOut=res.json();
+  assert.equal(sOut.next[0].command,'cvm connect add linear');
+  assert.doesNotMatch(sOut.next[0].command,/\/mcp/);
+  assert.doesNotMatch(sOut.next[0].why,/Caveman's own MCP server|installation's own MCP server/);
+ }
+});

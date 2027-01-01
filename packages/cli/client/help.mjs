@@ -75,17 +75,20 @@ export function renderTopHelp(help,host=[]){
  const max=width(),has=id=>host.some(command=>command.id===id);
  const row=(left,right)=>`  ${left.padEnd(30)}${right}`;
  return [
-  'cvm, the Caveman Cloud CLI: evals, observability and Autopilot for the agents you build.','',
+  'cvm, the Caveman Cloud CLI: evals, observability and hosted agents for the agents you build.','',
   'Start',
+  ...(has('signup')?[row('cvm signup','create an account: GitHub, Google or email')]:[]),
   ...(has('setup')?[row('cvm setup','connect your coding agents: sign-in, project, skill, MCP')]:[]),
-  ...(has('login')?[row('cvm login | cvm logout','sign in with the browser, or sign out')]:[row('cvm auth status','who this credential signs in as')]),
+  ...(has('login')?[row('cvm login | cvm logout','sign in with the browser, or sign out'),row('cvm whoami','who you are signed in as')]:[row('cvm auth status','who this credential signs in as')]),
   row('cvm doctor','check sign-in, project and contract'),
   row('cvm context show','the endpoint and project commands use'),'',
   'Find',
   row('cvm <family>','the verbs in one family, e.g. cvm traces'),
   row('cvm <family> <verb> --help','the flags one verb takes'),
   row('cvm tools list | grep WORD','every operation, one per line'),
-  row('cvm mcp','the Cloud MCP server for coding agents'),'',
+  row('cvm mcp','the Cloud MCP server for coding agents'),
+  ...(has('api')?[row('cvm api PATH','any API route, as you'),row('cvm open [PAGE]','the console in the browser')]:[]),
+  ...(has('upgrade')?[row('cvm upgrade','install the newest cvm')]:[]),'',
   ...(connectCommands(host).length?['Connect',...connectCommands(host).map(([,usage,summary])=>row(usage,summary)),'']:[]),
   ...(deployCommands(host).length?['Deploy',...deployCommands(host).map(([,usage,summary])=>row(usage,summary)),'']:[]),
   'Families',

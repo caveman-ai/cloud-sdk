@@ -26,7 +26,7 @@ const notFound=[404,{error:{code:'cave_not_found',message:'Deployment not found.
 async function fixture(t,routes={}){
  const home=await mkdtemp(join(tmpdir(),'cvm-deploy-'));
  await mkdir(join(home,'.caveman'));
- for(const [path,text] of Object.entries({'triage/AGENT.md':'---\nname: triage\ndescription: Triages tickets\n---\nYou triage support tickets.\n','triage/skills/refunds/SKILL.md':'Refund rules.\n'})){
+ for(const [path,text] of Object.entries({'triage/AGENT.md':'---\nname: triage\ndescription: Triages tickets\n---\nYou triage support tickets.\n','triage/skills/refunds/SKILL.md':'---\nname: refunds\ndescription: Use when a customer asks for money back.\n---\nRefund rules.\n'})){
   await mkdir(dirname(join(home,path)),{recursive:true});await writeFile(join(home,path),text);
  }
  const seen=[];
@@ -217,6 +217,24 @@ test('run --no-follow prints the session and returns without reading events',asy
  assert.equal(result.json().id,sessionId);assert.equal(f.seen.length,1);
  const table=await f.run(['run','triage','Do it','--no-follow','--format','table']);
  assert.match(table.stdout,new RegExp(`^follow {3}cvm run --session ${sessionId}$`,'m'));
+});
+
+test('run starts the deployment in the selected project when an owner has several',async t=>{
+ const f=await fixture(t,{'POST /api/v1/code/deployments/triage/sessions':()=>started});
+ const project='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+ const selected=await f.run(['run','triage','Do it','--no-follow'],{CAVE_PROJECT_ID:project});
+ assert.equal(selected.code,0,selected.stdout);
+ assert.equal(f.seen[0].body.gateway_project_id,project);
+ const unset=await f.run(['run','triage','Do it','--no-follow']);
+ assert.equal(unset.code,0,unset.stdout);
+ assert.ok(!('gateway_project_id' in f.seen[1].body));
+ const other='bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+ await writeFile(join(f.home,'.caveman','cloud.json'),JSON.stringify({baseURL:f.url,tokenStore:'file',projectId:other}));
+ await writeFile(join(f.home,'.caveman-cloud.json'),JSON.stringify({schema_version:1,project_id:project}));
+ const bound=await f.run(['run','triage','Do it','--no-follow']);
+ assert.equal(bound.code,0,bound.stdout);
+ assert.equal(f.seen[2].body.gateway_project_id,project);
+ assert.ok(!('project_id' in f.seen[2].body));
 });
 
 test('run --subject sends who the session is for, one folder name a value; a malformed one is refused before anything is sent',async t=>{

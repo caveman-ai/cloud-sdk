@@ -1031,7 +1031,7 @@
         },
         "operationId": "postCodeComputers",
         "x-caveman-operation": "computers.create",
-        "x-caveman-operation-contract": "f83d81dd9d6905efe8f1156ca52e9272161ef02cbf2246d1c7a9305165fafdb8",
+        "x-caveman-operation-contract": "926766ef631139478fd64c66731515bc54763e196570a2bfd390f37f67362d5f",
         "security": [
           {
             "oauth2": [
@@ -1846,7 +1846,7 @@
         },
         "operationId": "postCodeComputersComputerIdSnapshotsSnapshotIdFork",
         "x-caveman-operation": "computers.fork_snapshot",
-        "x-caveman-operation-contract": "10b922abcc880b64de03259332a74da1e59b7729eea4dac24ab2a058b5f286a0",
+        "x-caveman-operation-contract": "64fbdbf4ca1e19c237919606abc6f49fb949b1870cd8f7010a795809e60dca0c",
         "security": [
           {
             "oauth2": [
@@ -4428,7 +4428,7 @@
         "operationId": "getInboxItems",
         "description": "GET /api/v1/inbox/items on the Caveman Cloud control plane. Requires the inbox:read scope. Exposed to autonomous agents as the list action of the caveman_inbox tool (read access). What Caveman noticed, did, and needs decided — the organization's decision queue.",
         "x-caveman-operation": "inbox.list",
-        "x-caveman-operation-contract": "4b0bddefebcf8ac60ed9c863741529110f3f9edfa572fcc3b15e5de79cf872b4",
+        "x-caveman-operation-contract": "b01ed5cacf36143b553fae72ce7e8235a887b9a10113d73577e256617eae9ed6",
         "parameters": [
           {
             "name": "cursor",
@@ -4540,7 +4540,7 @@
         "operationId": "postInboxItems",
         "description": "POST /api/v1/inbox/items on the Caveman Cloud control plane. Requires the inbox:write scope. Exposed to autonomous agents as the emit action of the caveman_inbox_write tool (write access). Emit an inbox item from an agent run, and archive/resolve/act on items.",
         "x-caveman-operation": "inbox.emit",
-        "x-caveman-operation-contract": "82a71000ba5d37791032b8ec724fd4d6b11fa92e749517ff7b4c714bbae1321a",
+        "x-caveman-operation-contract": "886df924fcf419832641f3310502c05ff7a211d84ae18ebf50aa8944d831fd68",
         "requestBody": {
           "required": true,
           "content": {
@@ -4661,7 +4661,7 @@
         "operationId": "getInboxItemsItemId",
         "description": "GET /api/v1/inbox/items/{itemId} on the Caveman Cloud control plane. Requires the inbox:read scope. Exposed to autonomous agents as the get action of the caveman_inbox tool (read access). What Caveman noticed, did, and needs decided — the organization's decision queue.",
         "x-caveman-operation": "inbox.get",
-        "x-caveman-operation-contract": "3c013fb502349967bd801aeb01139610050505cd82a88d9d9edd0d34abb29d80",
+        "x-caveman-operation-contract": "e89b68e8160c10f17a00a3d42a143ee4da767775f6b4c4fd0a40d233f1fe9d81",
         "parameters": [],
         "security": [
           {
@@ -4719,7 +4719,7 @@
         "operationId": "postInboxItemsItemIdActionsActionKey",
         "description": "POST /api/v1/inbox/items/{itemId}/actions/{actionKey} on the Caveman Cloud control plane. Requires the inbox:write scope. Exposed to autonomous agents as the act action of the caveman_inbox_write tool (write access). Emit an inbox item from an agent run, and archive/resolve/act on items.",
         "x-caveman-operation": "inbox.act",
-        "x-caveman-operation-contract": "d6bdc51b4e82cd175b8d2fffe21196052f02f489af4cf1a73845e82ce5a7ced7",
+        "x-caveman-operation-contract": "8de16b00ef1c9f52fa97efecbda904ddfb16d1c2a2386405c75456aaac1977e7",
         "parameters": [],
         "security": [
           {
@@ -5975,7 +5975,7 @@
         "operationId": "getOrg",
         "description": "GET /api/v1/org on the Caveman Cloud control plane. Requires the org:read scope. Exposed to autonomous agents as the get_org action of the caveman_context tool (read access). Who am I, which project am I bound to, what is turned on, and which providers and models are wired. Start here — every other tool assumes this context.",
         "x-caveman-operation": "context.get_org",
-        "x-caveman-operation-contract": "6f1518c098e5b10aecb89c9ac692e43bf86c46214cc97ac4e39ad71bbfb3fabc",
+        "x-caveman-operation-contract": "84d037a18bc0b5c751e8deed3004e87596ac642471ba70109b4b4bfaca7add4a",
         "parameters": [],
         "security": [
           {
@@ -25994,6 +25994,75 @@
         ]
       }
     },
+    "/projects/{projectId}/github/authorize-init": {
+      "parameters": [
+        {
+          "name": "projectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "summary": "POST /projects/{projectId}/github/authorize-init",
+        "responses": {
+          "2XX": {
+            "description": "Successful response. Exact status depends on synchronous or durable delivery outcome."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "postProjectsProjectIdGithubAuthorizeInit",
+        "description": "POST /api/v1/projects/{projectId}/github/authorize-init on the Caveman Cloud control plane. Requires the trace:read_metadata scope.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "return_to": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "description": "Console path the browser returns to when GitHub sends it back: relative, under /onboarding/ or /cave-agent, no fragment. Omitted keeps /cave-agent."
+                  },
+                  "installation_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The existing installation to authorize. Omitted uses the project's own, or the one eligible installation the person sees."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "trace:read_metadata"
+            ]
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {
+            "identityCookieAuth": []
+          }
+        ],
+        "x-caveman-required-scopes": [
+          "trace:read_metadata"
+        ]
+      }
+    },
     "/projects/{projectId}/github/connect-init": {
       "parameters": [
         {
@@ -43611,7 +43680,7 @@
         "operationId": "postTracesSearch",
         "description": "POST /api/v1/traces/search on the Caveman Cloud control plane. Requires the trace:read_metadata scope. Exposed to autonomous agents as the search action of the caveman_traces tool (read access). Search and inspect LLM requests and whole tasks as metadata, span trees and steps, with the judgments on any of them. Captured content needs the connection's explicit payload grant. Scores carry each trace's latest Judgment per criterion, and search filters by a criterion's verdict.",
         "x-caveman-operation": "traces.search",
-        "x-caveman-operation-contract": "2381dd12892608efd19b59c954c2e50837c98e8b1d6ff4fb98d66438595cbfd5",
+        "x-caveman-operation-contract": "d8ad1a831afadacf683a6a94035fff8146ae768e3c9427a42bbb9f1f98232c2c",
         "requestBody": {
           "required": true,
           "content": {
@@ -43647,6 +43716,12 @@
                   },
                   "cursor": {
                     "type": "object"
+                  },
+                  "histogram_buckets": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 120,
+                    "description": "Optional equal-width status histogram bucket count over [from, to) for ungrouped searches (0 omits it)."
                   },
                   "filter": {
                     "type": "array",
@@ -45125,6 +45200,10 @@
                       "items": {
                         "$ref": "#/components/schemas/CodeSession"
                       }
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "The cursor of the next, older page. Absent on the last."
                     }
                   }
                 }
@@ -45190,6 +45269,15 @@
               "format": "uuid"
             },
             "description": "Only sessions started through this deployment."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The next_cursor of the page before, with the same filters; not given, the newest page."
           }
         ],
         "description": "GET /api/v1/code/sessions on the Caveman Cloud control plane. Requires the code:read scope.",
@@ -46908,6 +46996,11 @@
                     "type": "string",
                     "format": "uuid",
                     "description": "As POST /code/sessions takes it: the project whose gateway key the session of a deployment of an agent with no sandbox runs on. A person's wins over the project of the service account that made the deployment; a code:run key may name only its own account's."
+                  },
+                  "gateway_project_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Preferred gateway project for a pooled session when project_id is absent. Uses the same authorization as project_id. Computer-backed deployments do not use this preference."
                   },
                   "subject": {
                     "type": "object",
@@ -50377,6 +50470,47 @@
                   "dry_run": {
                     "type": "boolean",
                     "description": "Answer what the merge would do and write nothing."
+                  },
+                  "expected_parent_seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Require the parent drive head to match this commit sequence under the merge lock (409 cave_code_drive_stale on mismatch)."
+                  },
+                  "expected_fork_seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Require the fork drive head to match this commit sequence under the merge lock (409 cave_code_drive_stale on mismatch)."
+                  },
+                  "fail_on_conflict": {
+                    "type": "boolean",
+                    "description": "Refuse a non-dry-run merge with 409 cave_code_drive_merge_conflict instead of writing conflict sidecar copies when any conflict is detected."
+                  },
+                  "if_unmodified_paths": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "description": "Optimistic concurrency read-set verified against the parent drive under the merge lock (409 cave_code_drive_read_set_stale on mismatch).",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "path"
+                      ],
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "description": "Absolute file path in the parent drive."
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "description": "Expected current file version in the parent drive."
+                        },
+                        "absent": {
+                          "type": "boolean",
+                          "description": "Require that no file or folder currently exists at this path in the parent drive."
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -52689,7 +52823,8 @@
           "name",
           "slug",
           "role",
-          "accepted"
+          "accepted",
+          "icon_url"
         ],
         "properties": {
           "organization_id": {
@@ -52699,6 +52834,13 @@
           "accepted": {
             "type": "boolean",
             "description": "False while the membership is an invitation the user has not accepted; switching to the organization accepts it."
+          },
+          "icon_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Control API path of the workspace's PNG icon. Null when it has none."
           },
           "name": {
             "type": "string"
@@ -53940,6 +54082,49 @@
               "live",
               "paused"
             ]
+          },
+          "environment": {
+            "enum": [
+              "production",
+              "preview",
+              "development"
+            ]
+          },
+          "pr_number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Pull request for a preview deployment."
+          },
+          "source_repo": {
+            "type": "string",
+            "description": "Repository the agent was deployed from. The session may check out a different repository."
+          },
+          "source_path": {
+            "type": "string",
+            "description": "Agent folder in the source repository."
+          },
+          "max_spend_usd_per_hour": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "max_spend_usd_per_day": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "max_concurrent_sessions": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_delegation_depth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8
           },
           "revision": {
             "type": "integer",
@@ -55183,6 +55368,14 @@
             ],
             "format": "uuid",
             "description": "The grant of the share token that made it; null otherwise."
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The Caveman Code session that made the commit, when applicable and visible to the caller."
           },
           "origin": {
             "type": "string",

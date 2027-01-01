@@ -1,20 +1,24 @@
 // `cvm setup`: installs cvm when it runs from a package
 // runner's cache, signs in, picks the project, finds the coding agents,
-// installs the Caveman Cloud skill and registers the `caveman-cloud` MCP server
-// in each, then offers to start the agent. Each step shows on the terminal and
-// on the console's onboarding screen (a wizard session). Not on a terminal it
-// asks nothing and prints one JSON object.
+// installs the Caveman skills in each and registers the `caveman-cloud` MCP
+// server in each that takes one, then offers to start the agent. Each step
+// shows on the terminal and on the console's onboarding screen (a wizard
+// session). Not on a terminal it asks nothing and prints one JSON object.
 import {existsSync,realpathSync} from 'node:fs';
 import {execFileSync,spawn} from 'node:child_process';
 import {join,dirname,delimiter,sep} from 'node:path';
 import {parseArgs} from 'node:util';
 import {setTimeout as pause} from 'node:timers/promises';
-import {agents,detected,onPath,skillDirs,installSkill,skillCurrent,removeSkill,connect,disconnect,version,tilde,quoted,stableNode} from './agents.mjs';
+import {agents,detected,onPath,skillRoots,skills,setupSkills,installSkill,skillCurrent,removeSkill,connect,disconnect,version,tilde,quoted,resolveWinExec,stableNode} from './agents.mjs';
 import {capabilities,screen,confirm,clip,colors} from './tui.mjs';
 
 // The wizard session's tasks, in order: the console renders these ids.
 const TASKS=[['install','Install cvm'],['sign_in','Sign in'],['project','Project'],['agents','Agents'],['skills','Skills'],['mcp','MCP'],['ready','Ready']];
 const PROMPT='Set up Caveman Cloud for this repository.';
+// The agents the console's session may name (wizard_sessions_client_check,
+// migration 0377). Caveman Code is not among them: a setup for it alone names
+// codex, as one that found no agent does.
+const SESSION_CLIENTS=['claude','codex','cursor','vscode','windsurf','gemini','opencode'];
 const byId=Object.fromEntries(agents.map(a=>[a.id,a]));
 const names=ids=>ids.map(id=>byId[id].name);
 const listed=items=>items.length<2?items.join(''):`${items.slice(0,-1).join(', ')} and ${items.at(-1)}`;
@@ -33,12 +37,15 @@ function repository(){
  return Object.fromEntries(Object.entries(facts).filter(([key,value])=>value&&valid[key].test(value)));
 }
 const exec=(command,args)=>new Promise(resolve=>{
- let err='';const child=spawn(command,args,{stdio:['ignore','ignore','pipe'],shell:win});
+ let err='';
+ let cmd,cmdArgs;
+ try{[cmd,cmdArgs]=resolveWinExec(command,args);}catch(e){return resolve({code:1,err:e.message});}
+ const child=spawn(cmd,cmdArgs,{stdio:['ignore','ignore','pipe'],shell:false});
  child.stderr.on('data',d=>err+=d);child.on('error',e=>resolve({code:1,err:e.message}));child.on('close',code=>resolve({code,err}));
 });
 // A cvm on PATH that is not a package runner's or a project's copy.
 const globalCvm=()=>(process.env.PATH??'').split(delimiter).filter(dir=>dir&&!/[\\/](_npx|node_modules)([\\/]|$)/.test(dir)).map(dir=>join(dir,win?'cvm.cmd':'cvm')).find(existsSync);
-const npmRoot=()=>{try{return execFileSync('npm',['root','-g'],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','ignore'],shell:win}).trim()||undefined;}catch{}};
+const npmRoot=()=>{try{const [cmd,cmdArgs]=resolveWinExec('npm',['root','-g']);return execFileSync(cmd,cmdArgs,{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','ignore'],shell:false}).trim()||undefined;}catch{}};
 // Semver order, prereleases included: is version a older than b? A version
 // that does not parse is the oldest.
 export function older(a,b){
@@ -59,15 +66,15 @@ export function older(a,b){
 
 export async function setup(args,{client,context,login,call,cvm}){
  const {CloudError,CloudClient,inertJSON}=await client();
- const usage='Use cvm setup [--project UUID] [--agent claude,codex,cursor,vscode,windsurf,gemini,opencode] [--yes] [--no-launch] [--remove] [--format json|table].';
+ const usage=`Use cvm setup [--project UUID] [--agent ${agents.map(a=>a.id).join(',')}] [--yes] [--no-launch] [--remove] [--format json|table].`;
  let values;try{({values}=parseArgs({args,strict:true,options:{project:{type:'string'},agent:{type:'string'},remove:{type:'boolean'},format:{type:'string'},yes:{type:'boolean',short:'y'},'no-launch':{type:'boolean'}}}));}catch{throw new CloudError('cave_usage',usage,2);}
  const named=values.agent?.split(',').map(id=>id.trim()).filter(Boolean);
  if(values.format&&!['json','table'].includes(values.format)||named&&(!named.length||named.some(id=>!byId[id])))throw new CloudError('cave_usage',usage,2);
  const json=(values.format??(process.stdout.isTTY?'table':'json'))==='json';
  const say=lines=>process.stdout.write(lines.join('\n')+'\n');
  if(values.remove){
-  const removed=Object.values(skillDirs).filter(dir=>{try{return removeSkill(dir);}catch{return false;}});
-  const results=agents.map(a=>({agent:a.id,...disconnect(a)})).filter(r=>r.path);
+  const removed=Object.values(skillRoots).flatMap(root=>skills.map(id=>join(root,id))).filter(dir=>{try{return removeSkill(dir);}catch{return false;}});
+  const results=agents.filter(a=>a.mcp!==false).map(a=>({agent:a.id,...disconnect(a)})).filter(r=>r.path);
   const gone=results.filter(r=>!r.error).map(({agent,path})=>({agent,path})),stuck=results.filter(r=>r.error).map(({agent,path,error})=>({agent,path,reason:error}));
   if(json)say([inertJSON({skill:{removed},mcp:{removed:gone,...stuck.length?{failed:stuck}:{}}})]);
   else say([...removed.map(dir=>`Removed ${tilde(dir)}`),...gone.map(r=>`Removed the caveman-cloud MCP server from ${byId[r.agent].name} (${tilde(r.path)})`),
@@ -83,7 +90,7 @@ export async function setup(args,{client,context,login,call,cvm}){
 
  // The onboarding screen follows the session: the full task list on every
  // change and every 10 s while open. Best effort: a failed report fails nothing.
- let api,session,sessionClient,heartbeat,phase='planning',pending='',chain=Promise.resolve(),reported=false;
+ let api,session,sessionClient,heartbeat,wizardError,phase='planning',pending='',chain=Promise.resolve(),reported=false;
  const report=(extra={})=>{
   if(!session)return;
   const body={session_id:session,phase,tasks:rows.map(({id,label,status,detail})=>({id,label,status,detail})),pending_input:pending,...extra};
@@ -131,7 +138,7 @@ export async function setup(args,{client,context,login,call,cvm}){
  step('install','running','');
  if(!temporary)step('install','done',globalCvm()?'cvm is on your PATH':`running ${tilde(cvm)}`);
  else{
-  const found=globalCvm(),current=found&&(()=>{try{return execFileSync(quoted([found])[0],['--version'],{encoding:'utf8',timeout:10000,stdio:['ignore','pipe','ignore'],shell:win}).trim();}catch{}})();
+  const found=globalCvm(),current=found&&(()=>{try{const script=installedAt();const [cmd,cmdArgs]=win&&script?[process.execPath,[script,'--version']]:resolveWinExec(found,['--version']);return execFileSync(cmd,cmdArgs,{encoding:'utf8',timeout:10000,stdio:['ignore','pipe','ignore'],shell:false}).trim();}catch{}})();
   if(current&&!older(current,version)){
    installed=installedAt()??(real(found)?.endsWith('cvm.mjs')?real(found):undefined);
    step('install','done',`cvm ${current} is on your PATH`);
@@ -199,19 +206,20 @@ export async function setup(args,{client,context,login,call,cvm}){
  step('project','done',project.name);
 
  // The session starts once there is a project. Its client is the agent the
- // hand-off starts, else the first one connected; a pick that changes that
- // starts the session again (the server cancels the first).
+ // hand-off starts, else the first one connected, of those it may name; a
+ // pick that changes that starts the session again (the server cancels the first).
  const found=detected(),launchable=id=>['claude','codex'].includes(id)&&onPath(id),handOff=list=>list.find(launchable)??list[0];
+ const sessionFor=list=>handOff(list.filter(id=>SESSION_CLIENTS.includes(id)))??'codex';
  const begin=async id=>{
   try{
    api??=new CloudClient({...await context(),projectId:project.id});
-   session=(await api.execute('wizard.start',{client:id,...repository()})).data.id;sessionClient=id;
+   session=(await api.execute('wizard.start',{client:id,...repository()})).data.id;sessionClient=id;wizardError=undefined;
    clearInterval(heartbeat);heartbeat=setInterval(()=>report(),10000);heartbeat.unref();
-  }catch{}
+  }catch(error){if(!session)wizardError=clip(plain(error?.message||'Could not report setup progress to the browser.'),240);}
   report();
  };
  const preset=named??found;
- await begin(handOff(preset)??'codex');
+ await begin(sessionFor(preset));
 
  // 4. The agents: every one found, or the ones named.
  step('agents','running',names(preset).join(' · ')||'none found');
@@ -237,47 +245,55 @@ export async function setup(args,{client,context,login,call,cvm}){
   },'↑↓ space enter');
   if(!chosen)return cancel();
   phase='planning';pending='';
-  if(session&&chosen.length&&handOff(chosen)!==sessionClient)await begin(handOff(chosen));
+  if(session&&chosen.length&&sessionFor(chosen)!==sessionClient)await begin(sessionFor(chosen));
  }
  const none=chosen.length?undefined:found.length&&ask&&!named?'No agent chosen.':'No coding agent found on this machine.';
  step('agents',none?'blocked':'done',names(chosen).join(' · ')||none);
 
- // 5. The skill, into each agent's skill directory (a directory several read
- // is written once).
+ // 5. The skills, into each agent's skills folder (a folder several read is
+ // written once): the Caveman Cloud skill and the ones for building on Cloud.
  phase='editing';
  const skill=new Map();
  if(!none){
   step('skills','running','');
-  for(const dir of new Set(chosen.map(id=>byId[id].skill))){
-   try{
-    if(skillCurrent(dir)){skill.set(dir,{status:'unchanged'});continue;}
-    const refused=installSkill(dir);
-    skill.set(dir,refused?{status:'failed',reason:`left ${tilde(dir)} alone: ${refused}`}:{status:'changed'});
-    if(!refused)changed.push(`skill in ${tilde(dir)}`);
-   }catch(error){skill.set(dir,{status:'failed',reason:`${tilde(dir)}: ${error.message}`});}
+  for(const root of new Set(chosen.map(id=>byId[id].skills))){
+   const refused=[];let wrote=false;
+   for(const dir of setupSkills.map(id=>join(root,id))){
+    try{
+     if(skillCurrent(dir))continue;
+     const refusal=installSkill(dir);
+     if(refusal)refused.push({path:dir,reason:refusal,text:`left ${tilde(dir)} alone: ${refusal}`});else wrote=true;
+    }catch(error){refused.push({path:dir,reason:error.message,text:`${tilde(dir)}: ${error.message}`});}
+   }
+   if(wrote)changed.push(`skills in ${tilde(root)}`);
+   skill.set(root,refused.length?{status:'failed',refused,reason:refused.map(r=>r.text).join('; ')}:{status:wrote?'changed':'unchanged'});
   }
-  step('skills',[...skill.values()].some(s=>s.status==='failed')?'failed':'done',[...skill.keys()].map(tilde).join(' · '));
- }else step('skills','blocked','no coding agent to install it for');
+  step('skills',[...skill.values()].some(s=>s.status==='failed')?'failed':'done',`${setupSkills.join(', ')} in ${listed([...skill.keys()].map(tilde))}`);
+ }else step('skills','blocked','no coding agent to install them for');
 
- // 6. The MCP server, in every chosen agent.
- const mcp=new Map();
- if(!none){
+ // 6. The MCP server, in every chosen agent that takes one.
+ const mcp=new Map(),servers=chosen.filter(id=>byId[id].mcp!==false);
+ if(none)step('mcp','blocked','no coding agent to connect');
+ else if(!servers.length)step('mcp','done',`none needed for ${listed(names(chosen))}`);
+ else{
   step('mcp','running','');
-  for(const id of chosen){
+  for(const id of servers){
    const result=connect(byId[id],byId[id].gui?app:shell);mcp.set(id,result);
    if(result.status==='changed')changed.push(`MCP server in ${byId[id].name} (${tilde(byId[id].config)})`);
   }
   const counts=['changed','unchanged','failed'].map(s=>[s,[...mcp.values()].filter(r=>r.status===s).length]).filter(([,n])=>n);
   step('mcp',counts.some(([s])=>s==='failed')?'failed':'done',counts.map(([s,n])=>`${n} ${s}`).join(' · '));
- }else step('mcp','blocked','no coding agent to connect');
+ }
 
- // 7. Ready: every agent's outcome, the session closed, the hand-off.
+ // 7. Ready: every agent's outcome, the session closed, the hand-off. An
+ // agent with no MCP server is connected by its skills.
  const results=chosen.map(id=>{
-  const s=skill.get(byId[id].skill),m=mcp.get(id),reason=[s.reason,m.reason].filter(Boolean).join('; ');
+  const s=skill.get(byId[id].skills),m=mcp.get(id)??{status:'none'},reason=[s.reason,m.reason].filter(Boolean).join('; ');
   return {id,skill:s.status,mcp:m.status,...reason?{reason}:{}};
  });
  const problems=results.filter(r=>r.skill==='failed'||r.mcp==='failed');
- const ok=!none&&!problems.length,connected=results.filter(r=>r.mcp!=='failed').map(r=>byId[r.id].name);
+ const reached=r=>r.mcp==='none'?r.skill!=='failed':r.mcp!=='failed';
+ const ok=!none&&!problems.length,connected=results.filter(reached).map(r=>byId[r.id].name);
  step('ready',ok?'done':'failed',ok?`connected to ${listed(connected)}`:none??`${problems.length} of ${chosen.length} agents need attention`);
  await close(ok?'completed':'failed',ok?{}:{error:clip(plain(none??`${byId[problems[0].id].name}: ${problems[0].reason}`),500)});
  await ui.end(ok?'flare':'ash');
@@ -285,9 +301,9 @@ export async function setup(args,{client,context,login,call,cvm}){
  const target=handOff(chosen);
  const next=`Open ${target?byId[target].name:'your coding agent'} in your repository and ask: "${PROMPT}"`;
  if(json){
-  const installedSkills=chosen.filter(id=>skill.get(byId[id].skill).status!=='failed').map(id=>({agent:id,path:byId[id].skill}));
-  const refused=[...skill].filter(([,s])=>s.status==='failed').map(([path,s])=>({path,reason:s.reason.replace(/^left \S+ alone: /,'')}));
-  say([inertJSON({ok,signed_in:true,api:shown.endpoint,project:{id:project.id,name:project.name},skill:{version,installed:installedSkills,refused},agents:results,onboarding_reported:reported,next})]);
+  const installedSkills=chosen.filter(id=>skill.get(byId[id].skills).status!=='failed').map(id=>({agent:id,dir:byId[id].skills}));
+  const refused=[...skill.values()].flatMap(s=>s.refused??[]).map(({path,reason})=>({path,reason}));
+  say([inertJSON({ok,signed_in:true,api:shown.endpoint,project:{id:project.id,name:project.name},skill:{version,names:setupSkills,installed:installedSkills,refused},agents:results,onboarding_reported:reported,...wizardError?{onboarding_warning:wizardError}:{},next})]);
   return ok?0:1;
  }
  const lines=[''];
@@ -295,10 +311,12 @@ export async function setup(args,{client,context,login,call,cvm}){
  for(const r of results){
   if(r.reason&&!problems.includes(r))lines.push(`  ${byId[r.id].name}: ${r.reason}.`);
   if(!problems.includes(r))continue;
-  lines.push(`${c.red('✗')} ${byId[r.id].name}: ${r.reason}${mcp.get(r.id).snippet?':':'.'}`);
-  if(r.mcp==='failed'&&mcp.get(r.id).snippet)lines.push(...mcp.get(r.id).snippet.split('\n').map(line=>`    ${line}`));
+  const snippet=r.mcp==='failed'&&mcp.get(r.id).snippet;
+  lines.push(`${c.red('✗')} ${byId[r.id].name}: ${r.reason}${snippet?':':'.'}`);
+  if(snippet)lines.push(...snippet.split('\n').map(line=>`    ${line}`));
  }
- if(none)lines.push(`${c.yellow('!')} ${none} ${found.length?'Run cvm setup again to choose one.':'Install one (Claude Code, Codex, Cursor, …), then run cvm setup again.'}`);
+ if(none)lines.push(`${c.yellow('!')} ${none} ${found.length?'Run cvm setup again to choose one.':'Install one (Claude Code, Codex, Cursor, Caveman Code, …), then run cvm setup again.'}`);
+ if(wizardError)lines.push(`${c.yellow('!')} Browser progress was not updated: ${wizardError}`);
  if(connected.length)lines.push('','Ask your agent:',c.bold(PROMPT));
  say(lines);
  // The hand-off: one key starts the agent with the task.
@@ -306,7 +324,9 @@ export async function setup(args,{client,context,login,call,cvm}){
   say(['']);
   if(await confirm(`Start ${byId[target].name} here now?`,{k})){
    const ignore=()=>{};process.on('SIGINT',ignore); // Ctrl-C belongs to the agent now
-   const code=await new Promise(resolve=>spawn(target,quoted([PROMPT]),{stdio:'inherit',shell:win}).on('error',()=>resolve(1)).on('close',resolve));
+   let cmd,cmdArgs;
+   try{[cmd,cmdArgs]=resolveWinExec(target,[PROMPT]);}catch{process.off('SIGINT',ignore);return 1;}
+   const code=await new Promise(resolve=>spawn(cmd,cmdArgs,{stdio:'inherit',shell:false}).on('error',()=>resolve(1)).on('close',resolve));
    process.off('SIGINT',ignore);
    return code??0;
   }

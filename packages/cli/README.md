@@ -3,23 +3,28 @@
 Every Caveman Cloud operation from the terminal, plus the Cloud MCP server.
 
 ```sh
-npx -y @caveman-ai/cloud setup --project PROJECT_ID   # installs cvm, signs in, connects your coding agents
+curl -fsSL https://caveman.so/cloud/install.sh | sh   # macOS and Linux, no Node.js needed
+npm i -g @caveman-ai/cloud                             # or with npm, on any system
 ```
 
-Install `cvm` directly with `npm i -g @caveman-ai/cloud`. If your console specifies a release candidate or MCP reports `cave_operation_version_conflict`, install the exact version printed by the error (or `npm i -g @caveman-ai/cloud@rc`) and rerun `cvm setup`.
+`cvm signup` creates an account, and `cvm setup` signs in and connects your coding agents. `cvm upgrade` installs the newest version the way this one was installed; if MCP reports `cave_operation_version_conflict`, run the upgrade the error names and rerun `cvm setup`.
 
 ```sh
+cvm signup                # an account, with GitHub, Google or email
 cvm login                 # browser sign-in; one sign-in for cvm and caveman
+cvm whoami                # who you are signed in as
 cvm projects list
 cvm traces                # the verbs in one family
 cvm traces search --help  # the flags one verb takes
 cvm traces tail           # new traces as they arrive (Ctrl-C stops)
 cvm sql "SELECT model, count() FROM requests GROUP BY model"
 cvm tools list            # every operation this Cloud offers you
+cvm api /org/members      # any API route, as you
+cvm open traces           # the console in the browser
 cvm mcp                   # Cloud MCP server over stdio
 ```
 
-- **Sign-in.** `cvm login` signs in with the browser device flow: it prints a code and a link, opens the browser (`--no-browser` or `CAVE_NO_BROWSER=1` to skip) and waits for you to confirm. It stores the credential where `caveman login` does (the macOS Keychain, else `~/.caveman/credentials`), so either CLI's sign-in works for both; `cvm logout` signs both out. `--instance URL` (or `CAVE_API_URL`) signs in to a private install. In CI, set `CAVE_TOKEN` (and `CAVE_API_URL` for a private install).
+- **Sign-in.** `cvm login` signs in with the browser device flow: it prints a code and a link, opens the browser (`--no-browser` or `CAVE_NO_BROWSER=1` to skip) and waits for you to confirm. It stores the credential where `caveman login` does (the macOS Keychain, else `~/.caveman/credentials`), so either CLI's sign-in works for both; `cvm logout` signs both out. `--instance URL` (or `CAVE_API_URL`) signs in to a private install. `--github`, `--google`, `--sso` and `--email ADDRESS` open the page on that method, and `--with-token` stores an API key read from stdin instead. In CI, set `CAVE_TOKEN` (and `CAVE_API_URL` for a private install).
 - **Environment.** A flag wins over the environment, and the environment over the saved login: `CAVE_API_URL`, `CAVE_PROJECT_ID`, `CAVE_TOKEN`. The saved credential is only ever sent to the address it was saved with; another `CAVE_API_URL` needs its own `CAVE_TOKEN`.
 - **Projects.** Use `--project UUID`, `CAVE_PROJECT_ID`, `cvm context bind` (writes `.caveman-cloud.json` in the repository) or the saved default.
 - **Output.** JSON when piped, readable when on a terminal; `--format json|jsonl|table`. Help follows the same rule: `cvm`, `cvm <family>` and `cvm <family> <verb> --help` are screens on a terminal and JSON when piped, and a mistyped command names the nearest one.

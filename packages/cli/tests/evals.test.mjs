@@ -370,8 +370,7 @@ test('a server that speaks another API version is answered in one line that says
  try{
   await assert.rejects((await connect(refusing)).request('/x'),error=>error.code==='cave_operation_version_conflict'&&error.exitCode===4&&error.message===VERSION_CONFLICT);
  }finally{prototype.request=request;}
- // @rc, not @latest: npm's latest tag lags behind the release line the spec hands out.
- assert.match(VERSION_CONFLICT,/^This cvm and the Caveman server speak different API versions\. Upgrade cvm \(npm install -g @caveman-ai\/cloud@rc\)/);
+ assert.match(VERSION_CONFLICT,/^This cvm and the Caveman server speak different API versions\. Upgrade cvm \(npm install -g @caveman-ai\/cloud@latest\)/);
  assert.doesNotMatch(VERSION_CONFLICT,/\n/);
 });
 
@@ -485,6 +484,17 @@ test('cvm evals ci takes eval files: each result carries the commit, and the JUn
  assert.match(cli(['evals','ci','one.eval.json','--dry-run','--junit-out','-'],{cwd,env}).stdout,/^<\?xml[\s\S]*<testsuites>/);
  // The JUnit wrapper keeps its own usage.
  assert.equal(cli(['evals','ci'],{cwd}).code,2);
+});
+
+test('cvm evals ci reads the GitHub Action argument vector as eval files, a flag-like name included',()=>{
+ const cwd=mkdtempSync(join(tmpdir(),'cvm-evals-'));
+ cli(['evals','init','./-a.eval.json'],{cwd});
+ const env={GITHUB_SHA:'a'.repeat(40),GITHUB_REF:'refs/heads/main',GITHUB_JOB:'evals'};
+ // The exact shape the action spawns: flags first, then each file as ./PATH, no "--".
+ const result=cli(['evals','ci','--junit-out','caveman-evals.xml','--format','json','--dry-run','./-a.eval.json'],{cwd,env});
+ assert.equal(result.code,0,result.stdout+result.stderr);
+ assert.deepEqual(result.lines.map(line=>[line.file,line.status]),[['./-a.eval.json','dry_run']]);
+ assert.ok(existsSync(join(cwd,'caveman-evals.xml')));
 });
 
 test('the three commands init prints end in exit 0 on an unchanged task: the first run saves the baseline and the next passes its strict gate',async()=>{

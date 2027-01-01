@@ -1,8 +1,8 @@
 {
- "recorded": "cvm deploy on commit 486fe276b (before connectors), against deploy.test.mjs's loopback fixture: the triage folder, a new agent and a new deployment. {digest}, {digest12}, {size}, {bytes} and {agent.json} stand for what the build of that folder is, which follows the cvm version in built_by.",
+ "recorded": "cvm deploy on commit 486fe276b (before connectors), against deploy.test.mjs's loopback fixture: the triage folder, a new agent and a new deployment. Its build numbers were taken again when the fixture's skill gained the description every SKILL.md needs. {digest}, {digest12}, {size}, {bytes} and {agent.json} stand for what the build of that folder is, which follows the cvm version in built_by.",
  "build_at_cvm_0.0.0": {
-  "digest": "d151969b63b95ac8d4548dee40bda16264f40b96e65d3a9f2c98cf7c9fffbe34",
-  "bytes": 741,
+  "digest": "030fcc2ac0a72101420b7c8daabe766dd1997980dbdcbec691f7ba7976a04222",
+  "bytes": 817,
   "agent.json bytes": 649
  },
  "cases": {
@@ -23,7 +23,7 @@
        "files": {
         "agent.json": "{agent.json}",
         "AGENT.md": "---\nname: triage\ndescription: Triages tickets\n---\nYou triage support tickets.\n",
-        "skills/refunds/SKILL.md": "Refund rules.\n"
+        "skills/refunds/SKILL.md": "---\nname: refunds\ndescription: Use when a customer asks for money back.\n---\nRefund rules.\n"
        }
       }
      }
@@ -68,7 +68,7 @@
        "files": {
         "agent.json": "{agent.json}",
         "AGENT.md": "---\nname: triage\ndescription: Triages tickets\n---\nYou triage support tickets.\n",
-        "skills/refunds/SKILL.md": "Refund rules.\n"
+        "skills/refunds/SKILL.md": "---\nname: refunds\ndescription: Use when a customer asks for money back.\n---\nRefund rules.\n"
        }
       }
      }
@@ -103,7 +103,7 @@
   },
   "dry_json": {
    "code": 0,
-   "stdout": "{\"schema_version\":1,\"ok\":true,\"status\":\"dry_run\",\"agent\":\"triage\",\"sha256\":\"{digest}\",\"file_count\":3,\"bytes\":{bytes},\"deployment\":\"triage\",\"config\":{},\"source\":{\"trigger\":\"cli\"},\"would_send\":[{\"method\":\"GET\",\"path\":\"/api/v1/code/agents\",\"why\":\"find the agent named triage\"},{\"method\":\"POST\",\"path\":\"/api/v1/code/agents\",\"why\":\"create the agent triage with this build, when there is none\",\"body\":{\"name\":\"triage\",\"build\":{\"files\":{\"agent.json\":\"{agent.json bytes} bytes\",\"AGENT.md\":\"78 bytes\",\"skills/refunds/SKILL.md\":\"14 bytes\"}}}},{\"method\":\"POST\",\"path\":\"/api/v1/code/agents/{agent id}\",\"why\":\"or store this build as its next version, with the version read (nothing is stored when the build is unchanged)\",\"body\":{\"build\":\"the same files\",\"version\":\"the version read\"}},{\"method\":\"GET\",\"path\":\"/api/v1/code/deployments/triage\",\"why\":\"read the deployment triage: its live settings are kept\"},{\"method\":\"POST\",\"path\":\"/api/v1/code/deployments\",\"why\":\"make the agent version live as triage\",\"body\":{\"name\":\"triage\",\"agent\":{\"id\":\"the agent above\",\"version\":\"its version\"},\"config\":{},\"source\":{\"trigger\":\"cli\"}},\"config_note\":\"the live settings, unchanged\"}]}\n",
+   "stdout": "{\"schema_version\":1,\"ok\":true,\"status\":\"dry_run\",\"agent\":\"triage\",\"sha256\":\"{digest}\",\"file_count\":3,\"bytes\":{bytes},\"deployment\":\"triage\",\"config\":{},\"source\":{\"trigger\":\"cli\"},\"would_send\":[{\"method\":\"GET\",\"path\":\"/api/v1/code/agents\",\"why\":\"find the agent named triage\"},{\"method\":\"POST\",\"path\":\"/api/v1/code/agents\",\"why\":\"create the agent triage with this build, when there is none\",\"body\":{\"name\":\"triage\",\"build\":{\"files\":{\"agent.json\":\"{agent.json bytes} bytes\",\"AGENT.md\":\"78 bytes\",\"skills/refunds/SKILL.md\":\"90 bytes\"}}}},{\"method\":\"POST\",\"path\":\"/api/v1/code/agents/{agent id}\",\"why\":\"or store this build as its next version, with the version read (nothing is stored when the build is unchanged)\",\"body\":{\"build\":\"the same files\",\"version\":\"the version read\"}},{\"method\":\"GET\",\"path\":\"/api/v1/code/deployments/triage\",\"why\":\"read the deployment triage: its live settings are kept\"},{\"method\":\"POST\",\"path\":\"/api/v1/code/deployments\",\"why\":\"make the agent version live as triage\",\"body\":{\"name\":\"triage\",\"agent\":{\"id\":\"the agent above\",\"version\":\"its version\"},\"config\":{},\"source\":{\"trigger\":\"cli\"}},\"config_note\":\"the live settings, unchanged\"}]}\n",
    "requests": []
   }
  }

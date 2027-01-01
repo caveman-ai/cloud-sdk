@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "contract_sha256": "1e9f0d32f45915c19260178877154273f560396ccbc8caf213ec1449782cecd0",
+  "contract_sha256": "3f6185cbf5b072f96a09f747d13ea569faf53f71f79d626236932afdf631b8a1",
   "operations": [
     {
       "id": "artifacts.list",
@@ -3143,6 +3143,16 @@
               }
             ]
           },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "wake_on_http": {
             "type": "boolean"
           },
@@ -3279,7 +3289,7 @@
           "environment"
         ]
       },
-      "contract_sha256": "f83d81dd9d6905efe8f1156ca52e9272161ef02cbf2246d1c7a9305165fafdb8"
+      "contract_sha256": "926766ef631139478fd64c66731515bc54763e196570a2bfd390f37f67362d5f"
     },
     {
       "id": "computers.delete",
@@ -6492,6 +6502,16 @@
               }
             ]
           },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "wake_on_http": {
             "type": "boolean"
           },
@@ -6616,7 +6636,7 @@
           "idle"
         ]
       },
-      "contract_sha256": "10b922abcc880b64de03259332a74da1e59b7729eea4dac24ab2a058b5f286a0"
+      "contract_sha256": "64fbdbf4ca1e19c237919606abc6f49fb949b1870cd8f7010a795809e60dca0c"
     },
     {
       "id": "computers.restore_snapshot",
@@ -12716,6 +12736,12 @@
                     },
                     "same_family_judge": {
                       "type": "boolean"
+                    },
+                    "gate_decision": {
+                      "type": "string"
+                    },
+                    "gate_decided_by": {
+                      "type": "string"
                     }
                   },
                   "required": []
@@ -12776,7 +12802,7 @@
         ],
         "body_inputs": []
       },
-      "contract_sha256": "4b0bddefebcf8ac60ed9c863741529110f3f9edfa572fcc3b15e5de79cf872b4"
+      "contract_sha256": "b01ed5cacf36143b553fae72ce7e8235a887b9a10113d73577e256617eae9ed6"
     },
     {
       "id": "inbox.emit",
@@ -13130,6 +13156,12 @@
               },
               "same_family_judge": {
                 "type": "boolean"
+              },
+              "gate_decision": {
+                "type": "string"
+              },
+              "gate_decided_by": {
+                "type": "string"
               }
             },
             "required": []
@@ -13183,7 +13215,7 @@
         ],
         "body_project": true
       },
-      "contract_sha256": "82a71000ba5d37791032b8ec724fd4d6b11fa92e749517ff7b4c714bbae1321a"
+      "contract_sha256": "886df924fcf419832641f3310502c05ff7a211d84ae18ebf50aa8944d831fd68"
     },
     {
       "id": "inbox.get",
@@ -13493,6 +13525,12 @@
               },
               "same_family_judge": {
                 "type": "boolean"
+              },
+              "gate_decision": {
+                "type": "string"
+              },
+              "gate_decided_by": {
+                "type": "string"
               }
             },
             "required": []
@@ -13532,7 +13570,7 @@
         "query_inputs": [],
         "body_inputs": []
       },
-      "contract_sha256": "3c013fb502349967bd801aeb01139610050505cd82a88d9d9edd0d34abb29d80"
+      "contract_sha256": "e89b68e8160c10f17a00a3d42a143ee4da767775f6b4c4fd0a40d233f1fe9d81"
     },
     {
       "id": "inbox.act",
@@ -13848,6 +13886,12 @@
               },
               "same_family_judge": {
                 "type": "boolean"
+              },
+              "gate_decision": {
+                "type": "string"
+              },
+              "gate_decided_by": {
+                "type": "string"
               }
             },
             "required": []
@@ -13888,7 +13932,7 @@
         "query_inputs": [],
         "body_inputs": []
       },
-      "contract_sha256": "d6bdc51b4e82cd175b8d2fffe21196052f02f489af4cf1a73845e82ce5a7ced7"
+      "contract_sha256": "8de16b00ef1c9f52fa97efecbda904ddfb16d1c2a2386405c75456aaac1977e7"
     },
     {
       "id": "inbox.summary",
@@ -17522,6 +17566,16 @@
                 "type": "null"
               }
             ]
+          },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -17530,7 +17584,8 @@
           "slug",
           "mode",
           "status",
-          "plan"
+          "plan",
+          "icon_url"
         ]
       },
       "binding": {
@@ -17538,7 +17593,7 @@
         "query_inputs": [],
         "body_inputs": []
       },
-      "contract_sha256": "6f1518c098e5b10aecb89c9ac692e43bf86c46214cc97ac4e39ad71bbfb3fabc"
+      "contract_sha256": "84d037a18bc0b5c751e8deed3004e87596ac642471ba70109b4b4bfaca7add4a"
     },
     {
       "id": "human.update_org",
@@ -62204,6 +62259,59 @@
         "legacy": true
       },
       "contract_sha256": "cd0427b23ec10dd8e4b8f42d9030749158bb3d30de9b5ca2221dcece49b6579f"
+    },
+    {
+      "id": "github.authorize_init",
+      "version": "1",
+      "summary": "Authorize GitHub against an existing App installation for the project.",
+      "method": "POST",
+      "path": "/projects/{projectId}/github/authorize-init",
+      "permissions": [
+        "trace:read_metadata"
+      ],
+      "scope": "project",
+      "access": "none",
+      "aliases": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "body": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "binding": {
+        "legacy": true
+      },
+      "contract_sha256": "f25dd3fc51b1cf0f0ec5308960e5c297a0eef877d3550672c2d3ad1c176c6b1e"
     },
     {
       "id": "github.connect_init",
@@ -107119,6 +107227,12 @@
           "cursor": {
             "type": "object"
           },
+          "histogram_buckets": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 120,
+            "description": "Optional equal-width status histogram bucket count over [from, to) for ungrouped searches (0 omits it)."
+          },
           "filter": {
             "type": "array",
             "items": {
@@ -108469,6 +108583,40 @@
                     "type": "null"
                   }
                 ]
+              },
+              "histogram": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "integer"
+                    },
+                    "failed": {
+                      "type": "integer"
+                    },
+                    "no_status": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "ok",
+                    "failed",
+                    "no_status"
+                  ]
+                }
               }
             },
             "required": [
@@ -108516,11 +108664,12 @@
           "page_size",
           "sort",
           "cursor",
+          "histogram_buckets",
           "filter"
         ],
         "handler": "cloudTracesSearch"
       },
-      "contract_sha256": "2381dd12892608efd19b59c954c2e50837c98e8b1d6ff4fb98d66438595cbfd5"
+      "contract_sha256": "d8ad1a831afadacf683a6a94035fff8146ae768e3c9427a42bbb9f1f98232c2c"
     },
     {
       "id": "traces.views",
