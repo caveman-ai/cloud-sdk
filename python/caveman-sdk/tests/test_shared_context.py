@@ -1,50 +1,70 @@
-"""Tests for the S12 shared-context SDK surface. Mirrors the TS shared-context tests."""
+"""Real HTTP round-trip tests for the Python SDK shared-context surface."""
 
 from __future__ import annotations
 
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from unittest.mock import MagicMock, patch
+from urllib.parse import unquote
 
 from caveman_cloud import Cave
 
 
-def _fake_response(data: dict[str, Any]) -> MagicMock:
-    body = json.dumps(data).encode()
-    cm = MagicMock()
-    cm.__enter__ = MagicMock(return_value=MagicMock(read=MagicMock(return_value=body)))
-    cm.__exit__ = MagicMock(return_value=False)
-    return cm
+def test_shared_context_put_and_get_round_trip_over_http() -> None:
+    store: dict[str, str] = {}
+    seen: list[tuple[str, str, str | None]] = []
 
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            pass
 
-def test_shared_context_put_posts_session_key_and_content() -> None:
-    captured: list[tuple[str, str, dict[str, Any]]] = []
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            seen.append(("POST", self.path, self.headers.get("Authorization")))
+            assert self.path == "/sdk/v1/shared-context"
+            store[body["session_key"]] = body["content"]
+            payload = json.dumps({
+                "session_key": body["session_key"],
+                "bytes": len(body["content"].encode("utf-8")),
+                "stored": True,
+            }).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
 
-    def fake_urlopen(req: Any, timeout: float) -> MagicMock:  # noqa: ANN401
-        captured.append((req.full_url, req.get_method(), json.loads(req.data)))
-        return _fake_response({"session_key": "h1", "bytes": 5, "stored": True})
+        def do_GET(self) -> None:
+            seen.append(("GET", self.path, self.headers.get("Authorization")))
+            prefix = "/sdk/v1/shared-context/"
+            assert self.path.startswith(prefix)
+            key = unquote(self.path[len(prefix):])
+            payload = json.dumps({"session_key": key, "content": store[key]}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
 
-    with patch("caveman_cloud.core._OPENER.open", side_effect=fake_urlopen):
-        cave = Cave(api_key="cave_live_test_key", base_url="http://localhost:8787", agent="a")
-        out = cave.shared_context.put("h1", "hello")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        cave = Cave(api_key="cave_live_test_key", base_url=f"http://127.0.0.1:{port}", agent="a")
+        text = "héllo 🦴 multi-byte"
+        put_res = cave.shared_context.put("h1", text)
+        assert put_res["stored"] is True
+        assert put_res["bytes"] == len(text.encode("utf-8"))
 
-    assert captured[0][0] == "http://localhost:8787/sdk/v1/shared-context"
-    assert captured[0][1] == "POST"
-    assert captured[0][2] == {"session_key": "h1", "content": "hello"}
-    assert out["stored"] is True
-
-
-def test_shared_context_get_recovers_content() -> None:
-    captured: list[tuple[str, str]] = []
-
-    def fake_urlopen(req: Any, timeout: float) -> MagicMock:  # noqa: ANN401
-        captured.append((req.full_url, req.get_method()))
-        return _fake_response({"session_key": "h1", "content": "héllo 🦴"})
-
-    with patch("caveman_cloud.core._OPENER.open", side_effect=fake_urlopen):
-        cave = Cave(api_key="cave_live_test_key", base_url="http://localhost:8787", agent="a")
-        out = cave.shared_context.get("h1")
-
-    assert captured[0][0] == "http://localhost:8787/sdk/v1/shared-context/h1"
-    assert captured[0][1] == "GET"
-    assert out["content"] == "héllo 🦴"
+        get_res = cave.shared_context.get("h1")
+        assert get_res["content"] == text
+        assert seen == [
+            ("POST", "/sdk/v1/shared-context", "Bearer cave_live_test_key"),
+            ("GET", "/sdk/v1/shared-context/h1", "Bearer cave_live_test_key"),
+        ]
+    finally:
+        server.shutdown()
+        server.server_close()

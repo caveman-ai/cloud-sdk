@@ -222,7 +222,7 @@ test("statusline caches for 2 s and survives a router slower than 300 ms", async
   const router = await fakeRouter((req, res) => {
     hits += 1;
     const send = () => res.end(JSON.stringify({ decisions: 3, last: { model: "x/fast", task: "chat" }, measured_usd: 0 }));
-    if (stall) setTimeout(send, 1500);
+    if (stall) { const t = setTimeout(send, 1500); req.on("close", () => clearTimeout(t)); }
     else send();
   });
   const env = { ROUTER_URL: router.url, ROUTER_API_KEY: "crk_x" };
